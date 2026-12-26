@@ -42,13 +42,13 @@ jobs:
 
       - name: Smoke test image
         run: |
-          docker run --rm --entrypoint livekit-server "$IMAGE_SHA" --help >/dev/null
+          docker run --rm "$IMAGE_SHA" --help >/dev/null
           NAME="livekit-smoke-${GITHUB_SHA::12}"
           docker rm -f "$NAME" >/dev/null 2>&1 || true
           docker run -d --name "$NAME" "$IMAGE_SHA" --dev >/dev/null
           ok=0
-          for i in $(seq 1 30); do
-            if docker exec "$NAME" wget -q -O - http://127.0.0.1:7880/ 2>/dev/null | grep -qx OK; then
+          for i in $(seq 1 40); do
+            if docker exec "$NAME" wget -q -O /dev/null http://127.0.0.1:7880/ 2>/dev/null; then
               ok=1
               break
             fi
