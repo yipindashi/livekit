@@ -54,7 +54,7 @@ spec:
       terminationGracePeriodSeconds: 20
       containers:
         - name: livekit
-          image: 10.20.30.1:30003/library/livekit:111e5797b4fa
+          image: 10.20.30.1:30003/library/livekit:81e5eccd9f7d
           imagePullPolicy: IfNotPresent
           args:
             - --config
