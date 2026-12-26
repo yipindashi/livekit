@@ -27,7 +27,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: meet
-          image: 10.20.30.1:30003/library/livekit-meet:0db1bf820c87
+          image: 10.20.30.1:30003/library/livekit-meet:109ab6c5599b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
