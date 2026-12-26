@@ -23,6 +23,7 @@ env:
 jobs:
   docker:
     runs-on: [self-hosted]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,7 +55,7 @@ jobs:
           SHA_TAG="${GITHUB_SHA::12}"
           TIME_TAG="$(date -u +%Y%m%d-%H%M)"
           IMAGE_SHA="$IMAGE:$SHA_TAG"
-          docker build --pull -f meet/Dockerfile -t "$IMAGE_SHA" .meet-src
+          docker build --progress=plain -f meet/Dockerfile -t "$IMAGE_SHA" .meet-src
           echo "IMAGE_SHA=$IMAGE_SHA" >> "$GITHUB_ENV"
           echo "TIME_TAG=$TIME_TAG" >> "$GITHUB_ENV"
           rm -rf .meet-src
