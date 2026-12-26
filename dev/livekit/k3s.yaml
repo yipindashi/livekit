@@ -1,7 +1,9 @@
-# LiveKit k3s 清单（单节点 hostNetwork 部署）
+# LiveKit k3s 清单（单节点 hostNetwork 部署 + Caddy TLS 入口）
 # 用法：ArgoCD 应用指向本文件（directory.include: k3s.yaml）或 kubectl apply -f k3s.yaml
 # 镜像来自 Harbor：10.20.30.1:30003/library/livekit:<提交短 SHA>
 # 依赖外部 Secret：livekit-secret（键 LIVEKIT_KEYS，值形如 "APIxxxx: <secret>"，secret 至少 32 字符）
+# 入口：客户端使用 wss://<节点IP>:7443（Caddy 内置 CA 自签证书，需信任 CA，见下方 caddy 容器 PVC 中的 root.crt）
+# 媒体仍走 hostNetwork 的 7881/TCP 与 7882/UDP
 ---
 apiVersion: v1
 kind: Namespace
@@ -29,6 +31,37 @@ data:
     logging:
       level: info
       pion_level: error
+  Caddyfile: |
+    {
+      admin off
+      persist_config off
+      auto_https disable_redirects
+      local_certs
+      skip_install_trust
+      storage file_system /data
+      default_sni {$LIVEKIT_TLS_HOST}
+    }
+
+    https://{$LIVEKIT_TLS_HOST}:7443 {
+      tls internal
+      reverse_proxy 127.0.0.1:7880
+    }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: livekit-caddy-data
+  namespace: livekit
+  labels:
+    app: livekit
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 64Mi
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -119,10 +152,60 @@ spec:
             - name: config
               mountPath: /etc/livekit
               readOnly: true
+        - name: caddy
+          image: caddy:2.11.9-alpine
+          imagePullPolicy: IfNotPresent
+          args:
+            - caddy
+            - run
+            - --config
+            - /etc/caddy/Caddyfile
+            - --adapter
+            - caddyfile
+          ports:
+            - name: https
+              containerPort: 7443
+              hostPort: 7443
+              protocol: TCP
+          env:
+            - name: LIVEKIT_TLS_HOST
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+          readinessProbe:
+            tcpSocket:
+              port: https
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: https
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/caddy/Caddyfile
+              subPath: Caddyfile
+              readOnly: true
+            - name: caddy-data
+              mountPath: /data
       volumes:
         - name: config
           configMap:
             name: livekit-config
+        - name: caddy-data
+          persistentVolumeClaim:
+            claimName: livekit-caddy-data
 ---
 apiVersion: v1
 kind: Service
