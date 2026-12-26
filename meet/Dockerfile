@@ -1,12 +1,9 @@
 # LiveKit Meet（官方前端 livekit-examples/meet）镜像
-# 构建时按固定 commit 从上游拉取源码，避免把整个 Next.js 前端复制进本仓库
+# 上游源码不在此镜像内拉取：构建工作流在 runner 主机上按固定 commit 拉取源码，
+# 再以 .meet-src 目录作为构建上下文（COPY . /src），避免构建容器内 git 访问 GitHub 不稳定
 FROM node:22-alpine AS build
-ARG MEET_REPO=https://github.com/livekit-examples/meet.git
-ARG MEET_COMMIT=489508e43b4a8fb6bce1137b48cd029e20d940b8
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN apk add --no-cache git ca-certificates
-RUN git clone --filter=blob:none --no-checkout "$MEET_REPO" /src \
- && git -C /src checkout "$MEET_COMMIT"
+COPY . /src
 WORKDIR /src
 RUN npm install -g pnpm@10.18.2 \
  && pnpm install --frozen-lockfile \
