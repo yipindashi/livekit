@@ -1,0 +1,94 @@
+# LiveKit Meet 前端 k3s 清单（官方 livekit-examples/meet，Next.js）
+# 用法：ArgoCD 应用 livekit-meet 指向本文件（directory.include: k3s.yaml）
+# 镜像来自 Harbor：10.20.30.1:30003/library/livekit-meet:<提交短 SHA>
+# 依赖外部 Secret：livekit-secret（复用 livekit 的 Secret，需额外含键 LIVEKIT_API_KEY 与 LIVEKIT_API_SECRET）
+# 入口：由 livekit Pod 内的 Caddy 在 7443 提供 HTTPS，/rtc* 转发 LiveKit(7880)，其余转发本服务(3000)
+# 访问：https://<节点IP>:7443/（需信任 Caddy 本地 CA）
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: livekit-meet
+  namespace: livekit
+  labels:
+    app: livekit-meet
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: livekit-meet
+  template:
+    metadata:
+      labels:
+        app: livekit-meet
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: meet
+          image: 10.20.30.1:30003/library/livekit-meet:0db1bf820c87
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          env:
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            # 客户端经 Caddy 的 HTTPS 入口（7443）连接 LiveKit 信令；$(NODE_IP) 由 k8s 按前一个 env 变量展开
+            - name: LIVEKIT_URL
+              value: wss://$(NODE_IP):7443
+            - name: LIVEKIT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: livekit-secret
+                  key: LIVEKIT_API_KEY
+            - name: LIVEKIT_API_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: livekit-secret
+                  key: LIVEKIT_API_SECRET
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: livekit-meet
+  namespace: livekit
+  labels:
+    app: livekit-meet
+spec:
+  type: ClusterIP
+  selector:
+    app: livekit-meet
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+      protocol: TCP
