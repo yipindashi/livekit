@@ -1,0 +1,139 @@
+# LiveKit k3s 清单（单节点 hostNetwork 部署）
+# 用法：ArgoCD 应用指向本文件（directory.include: k3s.yaml）或 kubectl apply -f k3s.yaml
+# 镜像来自 Harbor：10.20.30.1:30003/library/livekit:<提交短 SHA>
+# 依赖外部 Secret：livekit-secret（键 LIVEKIT_KEYS，值形如 "APIxxxx: <secret>"，secret 至少 32 字符）
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: livekit
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: livekit-config
+  namespace: livekit
+  labels:
+    app: livekit
+data:
+  config.yaml: |
+    port: 7880
+    rtc:
+      tcp_port: 7881
+      udp_port: 7882
+      use_external_ip: false
+    room:
+      auto_create: true
+      empty_timeout: 300
+      departure_timeout: 20
+    logging:
+      level: info
+      pion_level: error
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: livekit
+  namespace: livekit
+  labels:
+    app: livekit
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: livekit
+  template:
+    metadata:
+      labels:
+        app: livekit
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: livekit
+          image: 10.20.30.1:30003/library/livekit:111e5797b4fa
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config
+            - /etc/livekit/config.yaml
+          ports:
+            - name: http
+              containerPort: 7880
+              hostPort: 7880
+              protocol: TCP
+            - name: rtc-tcp
+              containerPort: 7881
+              hostPort: 7881
+              protocol: TCP
+            - name: rtc-udp
+              containerPort: 7882
+              hostPort: 7882
+              protocol: UDP
+          env:
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: LIVEKIT_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: livekit-secret
+                  key: LIVEKIT_KEYS
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 3
+            failureThreshold: 20
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/livekit
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: livekit-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: livekit
+  namespace: livekit
+  labels:
+    app: livekit
+spec:
+  type: ClusterIP
+  selector:
+    app: livekit
+  ports:
+    - name: http
+      port: 7880
+      targetPort: 7880
+      protocol: TCP
