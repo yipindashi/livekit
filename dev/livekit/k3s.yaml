@@ -51,6 +51,9 @@ spec:
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
+      # Kubernetes 默认会把同命名空间 Service livekit 的服务链接环境变量注入容器（LIVEKIT_PORT=tcp://10.43.243.60:7880），
+      # 与 LiveKit 的 LIVEKIT_ 前缀配置环境变量冲突（port 解析失败导致 CrashLoopBackOff），故关闭服务链接变量注入
+      enableServiceLinks: false
       terminationGracePeriodSeconds: 20
       containers:
         - name: livekit
