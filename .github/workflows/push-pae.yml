@@ -1,0 +1,23 @@
+name: Push PAE image to Harbor
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    runs-on: [self-hosted]
+    timeout-minutes: 30
+    steps:
+      - name: Inspect local images
+        run: |
+          docker images --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}} {{.CreatedSince}}' | grep -i livekit-pae || true
+
+      - name: Push to Harbor
+        run: |
+          set -e
+          docker push 10.20.30.1:30003/library/livekit-pae:e8bbec26ae2e
+          docker push 10.20.30.1:30003/library/livekit-pae:20261227-0919
+          docker push 10.20.30.1:30003/library/livekit-pae:latest
