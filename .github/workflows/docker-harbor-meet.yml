@@ -55,14 +55,17 @@ jobs:
             f="$1"
             oid=$(grep '^oid sha256:' "$f" | cut -d: -f2)
             size=$(grep '^size ' "$f" | awk '{print $2}')
-            [ -n "$oid" ] && [ -n "$size" ] || return 1
+            if [ -z "$oid" ] || [ -z "$size" ]; then echo "lfs pointer parse failed for $f"; return 1; fi
+            echo "lfs oid=$oid size=$size"
             body=$(printf '{"operation":"download","transfers":["basic"],"objects":[{"oid":"%s","size":%s}]}' "$oid" "$size")
-            resp=$(curl -fsSL -X POST -H 'Accept: application/vnd.git-lfs+json' -H 'Content-Type: application/vnd.git-lfs+json' -d "$body" 'https://github.com/livekit-examples/meet.git/info/lfs/objects/batch')
+            resp=$(curl -sS -m 30 -w ' HTTP_STATUS:%{http_code}' -X POST -H 'Accept: application/vnd.git-lfs+json' -H 'Content-Type: application/vnd.git-lfs+json' -d "$body" 'https://github.com/livekit-examples/meet.git/info/lfs/objects/batch' 2>&1) || true
+            echo "lfs batch response: $resp"
             href=$(printf '%s' "$resp" | grep -o '"href":"[^"]*"' | head -n 1 | cut -d '"' -f4)
-            [ -n "$href" ] || return 1
-            curl -fsSL "$href" -o "$f" || return 1
+            if [ -z "$href" ]; then echo "lfs batch gave no href for $f"; return 1; fi
+            code=$(curl -sS -m 60 -o "$f" -w '%{http_code}' "$href" 2>&1) || true
+            echo "lfs download http $code for $f"
             got=$(wc -c < "$f" | tr -d ' ')
-            [ "$got" = "$size" ] || { echo "lfs size mismatch for $f: want $size got $got"; return 1; }
+            if [ "$got" != "$size" ]; then echo "lfs size mismatch for $f: want $size got $got"; return 1; fi
           }
           while IFS= read -r lfsfile; do
             [ -n "$lfsfile" ] || continue
