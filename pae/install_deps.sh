@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# 安装 python-agents-examples 的 Python 依赖。
+# 目的：单条依赖安装失败（例如 annoy 只有源码包、需要 g++ 编译）不能导致其余依赖全部缺失。
+# 失败条目写入 /app/repo/pae/install-failures.txt，脚本本身在基础依赖装好后总是成功退出。
+set -u
+
+REQ_FILE="${1:-/app/repo/requirements.txt}"
+REPORT="/app/repo/pae/install-failures.txt"
+: > "$REPORT"
+
+echo "=== 基础依赖（控制台自身需要）"
+if ! pip install pyyaml python-dotenv requests; then
+  echo "ERROR: 基础依赖安装失败"
+  exit 1
+fi
+
+TOOLS_INSTALLED=0
+if ! command -v g++ >/dev/null 2>&1; then
+  echo "=== 尝试安装编译工具（annoy 等源码包需要 g++）"
+  if apt-get update && apt-get install -y --no-install-recommends build-essential; then
+    TOOLS_INSTALLED=1
+    echo "=== build-essential 已安装"
+  else
+    echo "WARN: apt 安装 build-essential 失败，需要编译器的包会安装失败"
+  fi
+fi
+
+echo "=== 逐条安装 $REQ_FILE"
+while IFS= read -r line || [ -n "$line" ]; do
+  req="$(printf '%s\n' "$line" | sed -e 's/#.*//' -e 's/\r$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  if [ -z "$req" ]; then
+    continue
+  fi
+  echo "--- pip install: $req"
+  if ! pip install "$req"; then
+    echo "WARN: pip install 失败: $req"
+    printf '%s\n' "$req" >> "$REPORT"
+  fi
+done < "$REQ_FILE"
+
+if [ "$TOOLS_INSTALLED" = "1" ]; then
+  echo "=== 卸载 build-essential 以减小镜像体积"
+  apt-get purge -y --auto-remove build-essential >/dev/null 2>&1 || true
+fi
+rm -rf /var/lib/apt/lists /root/.cache/pip
+
+echo "=== 安装失败的条目（如有）："
+if [ -s "$REPORT" ]; then
+  cat "$REPORT"
+else
+  echo "(none)"
+fi
+
+echo "=== 校验关键模块可导入"
+python3 - <<'PY'
+import importlib
+for mod in ("yaml", "dotenv", "json", "http.server", "livekit.agents"):
+    try:
+        importlib.import_module(mod)
+        print("ok:", mod)
+    except Exception as exc:
+        print("MISSING:", mod, exc)
+PY

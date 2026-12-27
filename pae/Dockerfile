@@ -16,12 +16,10 @@ WORKDIR /app
 # 构建上下文 .pae-src 是上游仓库在固定 commit 上的源码（含 pae/ 控制台文件，不含 .git）
 COPY . /app/repo
 
-# 依赖安装失败不阻断镜像构建（大量示例依赖第三方插件，部分包在镜像源/架构上可能不可用），
-# 但记录日志以便排查；pyyaml 用于解析 docs/index.yaml 示例索引。
-RUN pip install --no-cache-dir pyyaml \
- && (pip install --no-cache-dir -r /app/repo/requirements.txt \
-     || echo "WARN: some python-agents-examples dependencies failed to install") \
- && python3 -c "import yaml, json, http.server"
+# 依赖安装：pae/install_deps.sh 逐条安装 requirements.txt，单条失败只记录不中断。
+# 旧写法一次性 `pip install -r` 在 annoy（只有源码包，需要 g++）编译失败时整条退出，
+# 导致 python-dotenv 等所有依赖都没装上。
+RUN chmod +x /app/repo/pae/install_deps.sh && bash /app/repo/pae/install_deps.sh /app/repo/requirements.txt
 
 EXPOSE 8080
 CMD ["python3", "-u", "/app/repo/pae/console.py"]

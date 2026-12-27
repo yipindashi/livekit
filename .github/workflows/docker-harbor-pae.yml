@@ -6,6 +6,7 @@ on:
     paths:
       - pae/Dockerfile
       - pae/console.py
+      - pae/install_deps.sh
       - .github/workflows/docker-harbor-pae.yml
   workflow_dispatch:
 
