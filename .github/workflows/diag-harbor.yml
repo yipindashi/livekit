@@ -54,6 +54,30 @@ jobs:
           echo "token len: ${#TOKEN}"
           curl -s -m 10 -D - -o /tmp/pprobe/post.out -X POST -H "Authorization: Bearer $TOKEN" "http://10.20.30.1:30003/v2/library/livekit-pae/blobs/uploads/" | head -20
           echo "--- body"; head -c 500 /tmp/pprobe/post.out; echo
+      - name: Harbor admin api probe
+        run: |
+          python3 - <<'PYEOF'
+          import base64, json, urllib.request, urllib.error
+          cfg = json.load(open('/home/wuzuhuang/.docker/config.json'))
+          auth = base64.b64decode(cfg['auths']['10.20.30.1:30003']['auth']).decode()
+          user, pw = auth.split(':', 1)
+          print('harbor user:', user)
+          def get(path):
+              req = urllib.request.Request('http://10.20.30.1:30003' + path, headers={'Authorization': 'Basic ' + base64.b64encode((user + ':' + pw).encode()).decode()})
+              try:
+                  r = urllib.request.urlopen(req, timeout=15)
+                  body = r.read().decode('utf-8', 'ignore')
+                  print(path, r.status, body[:1500])
+              except urllib.error.HTTPError as e:
+                  print(path, e.code, e.read().decode('utf-8', 'ignore')[:600])
+              except Exception as e:
+                  print(path, 'ERR', repr(e))
+          get('/api/v2.0/users/current')
+          get('/api/v2.0/configurations')
+          get('/api/v2.0/quotas?reference=project&reference_id=1')
+          get('/api/v2.0/systeminfo/volumes')
+          get('/api/v2.0/audit-logs?page=1&page_size=10')
+          PYEOF
       - name: Harbor api and registry probe
         run: |
           set +e
