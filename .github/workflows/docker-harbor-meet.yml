@@ -49,6 +49,33 @@ jobs:
             exit 1
           fi
           git -C .meet-src rev-parse HEAD
+          # 上游用 Git LFS 存 public/background-images/*.jpg，普通 git fetch 只得到指针文件，
+          # Next.js 构建会报 "not a valid image file"；这里按 LFS batch API 逐个替换成真实内容。
+          smudge_lfs() {
+            f="$1"
+            oid=$(sed -n 's/^oid sha256:\\([0-9a-f]*\\)$/\\1/p' "$f")
+            size=$(awk '/^size /{print $2}' "$f")
+            [ -n "$oid" ] && [ -n "$size" ] || return 1
+            body="{\"operation\":\"download\",\"transfers\":[\"basic\"],\"objects\":[{\"oid\":\"$oid\",\"size\":$size}]}"
+            resp=$(curl -fsSL -X POST \
+              -H 'Accept: application/vnd.git-lfs+json' \
+              -H 'Content-Type: application/vnd.git-lfs+json' \
+              -d "$body" \
+              'https://github.com/livekit-examples/meet.git/info/lfs/objects/batch')
+            href=$(printf '%s' "$resp" | sed -n 's/.*"href":"\\([^"]*\\)".*/\\1/p' | head -n 1)
+            [ -n "$href" ] || return 1
+            curl -fsSL "$href" -o "$f" || return 1
+            got=$(wc -c < "$f" | tr -d ' ')
+            [ "$got" = "$size" ] || { echo "lfs size mismatch for $f: want $size got $got"; return 1; }
+          }
+          while IFS= read -r lfsfile; do
+            [ -n "$lfsfile" ] || continue
+            echo "smudging LFS file: $lfsfile"
+            if ! smudge_lfs "$lfsfile"; then
+              echo "failed to materialize LFS file: $lfsfile"
+              exit 1
+            fi
+          done < <(grep -rl --exclude-dir=.git 'git-lfs.github.com/spec/v1' .meet-src || true)
 
       - name: Build image
         run: |
