@@ -33,6 +33,16 @@ jobs:
           echo "== harbor local check"; curl -sS -m 5 --noproxy '*' -o /dev/null -w '127.0.0.1:30003/v2 -> %{http_code}\n' http://127.0.0.1:30003/v2/ 2>&1
           (ss -ltn 2>/dev/null || true) | grep -w 30003 || echo "30003 not bound locally"
           echo "== crictl images"; crictl --runtime-endpoint unix:///run/k3s/containerd/containerd.sock images 2>&1 | head -3
+      - name: Host and windows disk probe
+        run: |
+          set +e
+          echo "== kube context server"; kubectl --context server get nodes 2>&1 | head -5
+          echo "== mounts drive"; mount 2>/dev/null | grep -E 'drvfs|9p' | head -5
+          echo "== windows disks"; for d in /mnt/c /mnt/d /mnt/e; do [ -d "$d" ] && df -h "$d" | tail -1; done
+          echo "== host nat 30003"; (sudo -n iptables -t nat -S 2>&1 | head -3) || true
+          echo "== gateway harbor"; curl -sS -m 5 --noproxy '*' -o /dev/null -w '172.18.144.1:30003 -> %{http_code}\n' http://172.18.144.1:30003/v2/ 2>&1
+          echo "== wsl localhost harbor"; curl -sS -m 5 --noproxy '*' -o /dev/null -w '127.0.0.1:30003 -> %{http_code}\n' http://127.0.0.1:30003/v2/ 2>&1
+          echo "== netsh-like: netstat"; (netstat -ltnp 2>/dev/null || true) | grep 30003 | head -3
       - name: Disk and docker info
         run: |
           echo "=== hostname: $(hostname)"
