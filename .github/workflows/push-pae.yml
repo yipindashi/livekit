@@ -2,6 +2,11 @@ name: Push PAE image to Harbor
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Local image tag to push"
+        required: false
+        default: "e8bbec26ae2e"
 
 permissions:
   contents: read
@@ -14,10 +19,22 @@ jobs:
       - name: Inspect local images
         run: |
           docker images --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}} {{.CreatedSince}}' | grep -i livekit-pae || true
+          docker image inspect 10.20.30.1:30003/library/livekit-pae:e8bbec26ae2e --format '{{.Id}} {{len .RootFS.Layers}} layers' || true
 
       - name: Push to Harbor
         run: |
           set -e
-          docker push 10.20.30.1:30003/library/livekit-pae:e8bbec26ae2e
-          docker push 10.20.30.1:30003/library/livekit-pae:20261227-0919
+          TAG="${{ inputs.tag }}"
+          IMAGE="10.20.30.1:30003/library/livekit-pae:${TAG}"
+          ok=0
+          for i in 1 2 3 4; do
+            echo "=== push attempt $i ==="
+            if docker push "$IMAGE"; then
+              ok=1
+              break
+            fi
+            echo "push attempt $i failed, retrying in 10s"
+            sleep 10
+          done
+          docker tag "$IMAGE" 10.20.30.1:30003/library/livekit-pae:latest
           docker push 10.20.30.1:30003/library/livekit-pae:latest
