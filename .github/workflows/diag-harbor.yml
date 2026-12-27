@@ -14,23 +14,50 @@ jobs:
       - name: Disk and docker info
         run: |
           echo "=== hostname: $(hostname)"
-          df -h
-          echo "=== inodes"
-          df -i
+          df -h | head -5
           echo "=== docker system df"
           docker system df || true
-          echo "=== docker ps"
-          docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' || true
           echo "=== docker info storage"
           docker info 2>/dev/null | grep -Ei 'Storage Driver|Docker Root Dir|Server Version' || true
+      - name: Docker auth check
+        run: |
+          set +e
+          CFG="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
+          echo "config path: $CFG"
+          ls -la "$CFG" 2>&1
+          python3 - "$CFG" <<'PYEOF'
+          import json, sys, os
+          p = sys.argv[1]
+          try:
+              d = json.load(open(p))
+              print("auths keys:", list((d.get("auths") or {}).keys()))
+              print("credsStore:", d.get("credsStore"))
+              print("credHelpers:", d.get("credHelpers"))
+          except Exception as e:
+              print("read failed:", repr(e))
+          PYEOF
+      - name: Push probe
+        run: |
+          set +e
+          IMG=10.20.30.1:30003/library/livekit-pae
+          echo "=== tag existing old image and push (no new blobs)"
+          docker tag "$IMG:de923dffe5d7" "$IMG:pushprobe-manifest" && docker push "$IMG:pushprobe-manifest"
+          echo "manifest push exit: $?"
+          echo "=== build tiny image with one new blob"
+          mkdir -p /tmp/pprobe
+          printf 'FROM 10.20.30.1:30003/library/python:3.11-slim\nRUN head -c 1048576 /dev/urandom > /probe.bin\n' > /tmp/pprobe/Dockerfile
+          docker build -t "$IMG:pushprobe-blob" /tmp/pprobe
+          docker push "$IMG:pushprobe-blob"
+          echo "blob push exit: $?"
+          echo "=== raw registry upload probe"
+          TOKEN=$(curl -s -m 10 "http://10.20.30.1:30003/service/token?service=harbor-registry&scope=repository:library/livekit-pae:pull,push" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("token",""))')
+          echo "token len: ${#TOKEN}"
+          curl -s -m 10 -D - -o /tmp/pprobe/post.out -X POST -H "Authorization: Bearer $TOKEN" "http://10.20.30.1:30003/v2/library/livekit-pae/blobs/uploads/" | head -20
+          echo "--- body"; head -c 500 /tmp/pprobe/post.out; echo
       - name: Harbor api and registry probe
         run: |
           set +e
-          echo "=== harbor health"
-          curl -sS -m 10 http://10.20.30.1:30003/api/v2.0/health; echo
+          echo "=== harbor health (direct, no proxy)"
+          curl -sS -m 10 --noproxy '*' http://10.20.30.1:30003/api/v2.0/health; echo
           echo "=== registry v2"
-          curl -sS -m 10 -o /dev/null -w '%{http_code}\n' http://10.20.30.1:30003/v2/
-          echo "=== probe missing blob HEAD (no auth)"
-          curl -sS -m 10 -D - -o /dev/null -X HEAD http://10.20.30.1:30003/v2/library/livekit-pae/blobs/sha256:2503b183b1d5 | head -20
-          echo "=== harbor log docker ps grep"
-          docker ps --format '{{.Names}}' | grep -iE 'harbor|registry' || echo "no harbor containers on this docker host"
+          curl -sS -m 10 --noproxy '*' -o /dev/null -w '%{http_code}\n' http://10.20.30.1:30003/v2/
