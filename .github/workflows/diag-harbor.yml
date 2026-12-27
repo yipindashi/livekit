@@ -23,6 +23,16 @@ jobs:
           echo "== /run/k3s"; ls /run/k3s 2>&1 | head
           echo "== docker ps all"; docker ps -a --format '{{.Names}} {{.Image}}' 2>&1 | head
           echo "== ip route"; ip route 2>&1 | head
+      - name: Local kube access probe
+        run: |
+          set +e
+          echo "== kubectl contexts"; kubectl config get-contexts 2>&1 | head -10
+          echo "== nodes"; kubectl get nodes -o wide 2>&1 | head -10
+          echo "== livekit ns pods"; kubectl -n livekit get pods -o wide 2>&1 | head -15
+          echo "== livekit ns deploy"; kubectl -n livekit get deploy 2>&1 | head -10
+          echo "== harbor local check"; curl -sS -m 5 --noproxy '*' -o /dev/null -w '127.0.0.1:30003/v2 -> %{http_code}\n' http://127.0.0.1:30003/v2/ 2>&1
+          (ss -ltn 2>/dev/null || true) | grep -w 30003 || echo "30003 not bound locally"
+          echo "== crictl images"; crictl --runtime-endpoint unix:///run/k3s/containerd/containerd.sock images 2>&1 | head -3
       - name: Disk and docker info
         run: |
           echo "=== hostname: $(hostname)"
