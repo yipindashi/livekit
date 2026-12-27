@@ -53,16 +53,12 @@ jobs:
           # Next.js 构建会报 "not a valid image file"；这里按 LFS batch API 逐个替换成真实内容。
           smudge_lfs() {
             f="$1"
-            oid=$(sed -n 's/^oid sha256:\([0-9a-f]*\)$/\1/p' "$f")
-            size=$(awk '/^size /{print $2}' "$f")
+            oid=$(grep '^oid sha256:' "$f" | cut -d: -f2)
+            size=$(grep '^size ' "$f" | awk '{print $2}')
             [ -n "$oid" ] && [ -n "$size" ] || return 1
-            body="{\"operation\":\"download\",\"transfers\":[\"basic\"],\"objects\":[{\"oid\":\"$oid\",\"size\":$size}]}"
-            resp=$(curl -fsSL -X POST \
-              -H 'Accept: application/vnd.git-lfs+json' \
-              -H 'Content-Type: application/vnd.git-lfs+json' \
-              -d "$body" \
-              'https://github.com/livekit-examples/meet.git/info/lfs/objects/batch')
-            href=$(printf '%s' "$resp" | sed -n 's/.*"href":"\([^"]*\)".*/\1/p' | head -n 1)
+            body=$(printf '{"operation":"download","transfers":["basic"],"objects":[{"oid":"%s","size":%s}]}' "$oid" "$size")
+            resp=$(curl -fsSL -X POST -H 'Accept: application/vnd.git-lfs+json' -H 'Content-Type: application/vnd.git-lfs+json' -d "$body" 'https://github.com/livekit-examples/meet.git/info/lfs/objects/batch')
+            href=$(printf '%s' "$resp" | grep -o '"href":"[^"]*"' | head -n 1 | cut -d '"' -f4)
             [ -n "$href" ] || return 1
             curl -fsSL "$href" -o "$f" || return 1
             got=$(wc -c < "$f" | tr -d ' ')
@@ -76,7 +72,6 @@ jobs:
               exit 1
             fi
           done < <(grep -rl --exclude-dir=.git 'git-lfs.github.com/spec/v1' .meet-src || true)
-
       - name: Build image
         run: |
           SHA_TAG="${GITHUB_SHA::12}"
