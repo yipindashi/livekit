@@ -53,7 +53,7 @@ jobs:
           # Next.js 构建会报 "not a valid image file"；这里按 LFS batch API 逐个替换成真实内容。
           smudge_lfs() {
             f="$1"
-            oid=$(sed -n 's/^oid sha256:\\([0-9a-f]*\\)$/\\1/p' "$f")
+            oid=$(sed -n 's/^oid sha256:\([0-9a-f]*\)$/\1/p' "$f")
             size=$(awk '/^size /{print $2}' "$f")
             [ -n "$oid" ] && [ -n "$size" ] || return 1
             body="{\"operation\":\"download\",\"transfers\":[\"basic\"],\"objects\":[{\"oid\":\"$oid\",\"size\":$size}]}"
@@ -62,7 +62,7 @@ jobs:
               -H 'Content-Type: application/vnd.git-lfs+json' \
               -d "$body" \
               'https://github.com/livekit-examples/meet.git/info/lfs/objects/batch')
-            href=$(printf '%s' "$resp" | sed -n 's/.*"href":"\\([^"]*\\)".*/\\1/p' | head -n 1)
+            href=$(printf '%s' "$resp" | sed -n 's/.*"href":"\([^"]*\)".*/\1/p' | head -n 1)
             [ -n "$href" ] || return 1
             curl -fsSL "$href" -o "$f" || return 1
             got=$(wc -c < "$f" | tr -d ' ')
