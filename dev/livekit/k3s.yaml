@@ -44,7 +44,12 @@ data:
 
     https://{$LIVEKIT_TLS_HOST}:7443 {
       tls internal
-      # LiveKit 信令（/rtc 与 /rtc/*）转给本机 7880，其余路径（含 /api/connection-details）转给 LiveKit Meet 前端
+      # LiveKit 信令（/rtc 与 /rtc/*）转给本机 7880，/pae* 转给 Agents 示例控制台，其余路径（含 /api/connection-details）转给 LiveKit Meet 前端
+      # Agents 示例控制台（livekit-pae，端口 8080）
+      @pae path /pae /pae/*
+      handle @pae {
+        reverse_proxy livekit-pae.livekit.svc.cluster.local:8080
+      }
       @livekit path /rtc /rtc/* /twirp/*
       handle @livekit {
         reverse_proxy 127.0.0.1:7880
@@ -90,7 +95,7 @@ spec:
         app: livekit
       annotations:
         # Caddyfile 分流规则变更时更新此值以触发 Pod 重建（Caddy 只在启动时读取 Caddyfile）
-        checksum/caddy-config: "split-rtc-v1"
+        checksum/caddy-config: "split-rtc-v2-pae"
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet

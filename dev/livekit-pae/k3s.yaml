@@ -1,0 +1,104 @@
+# LiveKit Agents 示例（python-agents-examples）统一控制台 k3s 清单
+# 用法：ArgoCD 应用 livekit-pae 指向本文件（directory.include: k3s.yaml）
+# 镜像来自 Harbor：10.20.30.1:30003/library/livekit-pae:latest（统一镜像：全部示例源码 + 按需启动控制台）
+# 依赖外部 Secret：livekit-secret（键 LIVEKIT_API_KEY / LIVEKIT_API_SECRET，复用 livekit 的 Secret）
+# 入口：由 livekit Pod 内的 Caddy 在 7443 提供 HTTPS，/pae 与 /pae/* 转发到本服务 8080
+# 访问：https://<节点IP>:7443/pae（控制台）/ https://<节点IP>:7443/（LiveKit Meet）
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: livekit-pae
+  namespace: livekit
+  labels:
+    app: livekit-pae
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: livekit-pae
+  template:
+    metadata:
+      labels:
+        app: livekit-pae
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: pae
+          image: 10.20.30.1:30003/library/livekit-pae:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            # agent 进程在集群内直连 LiveKit 信令（明文 ws 7880）
+            - name: LIVEKIT_URL
+              value: ws://livekit.livekit.svc.cluster.local:7880
+            - name: PAE_LIVEKIT_HTTP_URL
+              value: http://livekit.livekit.svc.cluster.local:7880
+            # 控制台页面上的“进入房间”链接前缀（浏览器经 Caddy 7443 访问）
+            - name: PAE_LIVEKIT_PUBLIC_URL
+              value: https://$(NODE_IP):7443
+            - name: LIVEKIT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: livekit-secret
+                  key: LIVEKIT_API_KEY
+            - name: LIVEKIT_API_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: livekit-secret
+                  key: LIVEKIT_API_SECRET
+            # 同一时间只保留一个运行中的示例（单节点 WSL2），启动新示例会自动停止其他示例
+            - name: PAE_SINGLE_ACTIVE
+              value: "1"
+            - name: PAE_MAX_RUNNING
+              value: "4"
+          readinessProbe:
+            httpGet:
+              path: /pae/healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /pae/healthz
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: livekit-pae
+  namespace: livekit
+  labels:
+    app: livekit-pae
+spec:
+  type: ClusterIP
+  selector:
+    app: livekit-pae
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      protocol: TCP

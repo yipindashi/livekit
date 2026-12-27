@@ -1,0 +1,30 @@
+name: Mirror Python to Harbor
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PY_TAG: 3.11-slim
+  DEST: 10.20.30.1:30003/library/python
+
+jobs:
+  mirror:
+    runs-on: [self-hosted]
+    timeout-minutes: 40
+    steps:
+      - name: Mirror image to Harbor
+        env:
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          set -e
+          docker pull "python:${PY_TAG}"
+          docker tag "python:${PY_TAG}" "${DEST}:${PY_TAG}"
+          if [ -n "${REGISTRY_USERNAME:-}" ] && [ -n "${REGISTRY_PASSWORD:-}" ]; then
+            echo "$REGISTRY_PASSWORD" | docker login 10.20.30.1:30003 -u "$REGISTRY_USERNAME" --password-stdin
+          fi
+          docker push "${DEST}:${PY_TAG}"
+          docker run --rm "${DEST}:${PY_TAG}" python3 -V

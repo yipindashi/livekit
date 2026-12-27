@@ -1,0 +1,121 @@
+name: Docker (Harbor) Python Agents Examples
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - pae/Dockerfile
+      - pae/console.py
+      - .github/workflows/docker-harbor-pae.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-harbor-pae-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: 10.20.30.1:30003/library/livekit-pae
+  PAE_REPO: https://github.com/livekit-examples/python-agents-examples.git
+  PAE_COMMIT: 2d0b212b2dfefd46f32eabfd49b03938f4872048
+
+jobs:
+  docker:
+    runs-on: [self-hosted]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Fetch PAE source
+        run: |
+          set -e
+          ok=0
+          for i in 1 2 3 4 5; do
+            rm -rf .pae-src
+            if git init -q .pae-src \
+              && git -C .pae-src remote add origin "$PAE_REPO" \
+              && git -C .pae-src fetch --depth 1 origin "$PAE_COMMIT" \
+              && git -C .pae-src checkout -q FETCH_HEAD; then
+              ok=1
+              break
+            fi
+            echo "pae source fetch failed (attempt $i), retrying..."
+            sleep 5
+          done
+          if [ "$ok" != "1" ]; then
+            echo "failed to fetch pae source after retries"
+            exit 1
+          fi
+          git -C .pae-src rev-parse HEAD
+          # 把控制台文件并入构建上下文（上游仓库没有 pae/ 目录）
+          cp -r pae .pae-src/pae
+          ls -la .pae-src/pae
+
+      - name: Build image
+        run: |
+          set -e
+          SHA_TAG="${GITHUB_SHA::12}"
+          TIME_TAG="$(date -u +%Y%m%d-%H%M)"
+          IMAGE_SHA="$IMAGE:$SHA_TAG"
+          docker build --progress=plain -f pae/Dockerfile -t "$IMAGE_SHA" .pae-src
+          echo "IMAGE_SHA=$IMAGE_SHA" >> "$GITHUB_ENV"
+          echo "TIME_TAG=$TIME_TAG" >> "$GITHUB_ENV"
+          rm -rf .pae-src
+
+      - name: Smoke test image
+        run: |
+          set -e
+          NAME="livekit-pae-smoke-${GITHUB_SHA::12}"
+          docker rm -f "$NAME" >/dev/null 2>&1 || true
+          docker run -d --name "$NAME" \
+            -e LIVEKIT_URL=ws://127.0.0.1:7880 \
+            -e LIVEKIT_API_KEY=devkey \
+            -e LIVEKIT_API_SECRET=devsecret0123456789abcdef0123456789abcdef \
+            "$IMAGE_SHA" >/dev/null
+          ok=0
+          for i in $(seq 1 60); do
+            if docker exec "$NAME" python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/pae/healthz', timeout=2)" 2>/dev/null; then
+              ok=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ok" != "1" ]; then
+            docker logs "$NAME" || true
+            docker rm -f "$NAME" >/dev/null 2>&1 || true
+            echo "pae console health check failed"
+            exit 1
+          fi
+          docker exec "$NAME" python3 -c "
+import json, urllib.request
+base = 'http://127.0.0.1:8080'
+page = urllib.request.urlopen(base + '/pae/', timeout=5).read().decode('utf-8', 'ignore')
+assert 'LiveKit Agents' in page, 'console page missing title'
+items = json.load(urllib.request.urlopen(base + '/pae/api/examples', timeout=10))
+print('examples in catalog:', len(items))
+assert isinstance(items, list) and len(items) > 20, 'too few examples'
+paths = [x['path'] for x in items]
+assert any(p.startswith('docs/examples/') for p in paths), 'docs examples missing'
+assert any(p.startswith('complex-agents/') for p in paths), 'complex agents missing'
+print('smoke ok')
+"
+          docker rm -f "$NAME" >/dev/null 2>&1 || true
+          docker tag "$IMAGE_SHA" "$IMAGE:$TIME_TAG"
+          docker tag "$IMAGE_SHA" "$IMAGE:latest"
+
+      - name: Push to Harbor
+        env:
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          set -e
+          if [ -n "${REGISTRY_USERNAME:-}" ] && [ -n "${REGISTRY_PASSWORD:-}" ]; then
+            echo "$REGISTRY_PASSWORD" | docker login 10.20.30.1:30003 -u "$REGISTRY_USERNAME" --password-stdin
+          fi
+          docker push "$IMAGE_SHA"
+          docker push "$IMAGE:$TIME_TAG"
+          docker push "$IMAGE:latest"
