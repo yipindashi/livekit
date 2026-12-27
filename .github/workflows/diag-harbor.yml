@@ -19,65 +19,83 @@ jobs:
           docker system df || true
           echo "=== docker info storage"
           docker info 2>/dev/null | grep -Ei 'Storage Driver|Docker Root Dir|Server Version' || true
-      - name: Docker auth check
+      - name: Proxy env check
+        run: |
+          echo "=== proxy env (values only for proxy vars)"
+          env | grep -i -E '^(http|https|all|no)_proxy=' || true
+          echo "=== docker service proxy"
+          systemctl show docker --property=Environment 2>/dev/null || true
+          cat /etc/systemd/system/docker.service.d/*.conf 2>/dev/null || true
+      - name: No-proxy registry probe
         run: |
           set +e
+          mkdir -p /tmp/pprobe
           CFG="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
-          echo "config path: $CFG"
-          ls -la "$CFG" 2>&1
-          python3 - "$CFG" <<'PYEOF'
-          import json, sys, os
-          p = sys.argv[1]
-          try:
-              d = json.load(open(p))
-              print("auths keys:", list((d.get("auths") or {}).keys()))
-              print("credsStore:", d.get("credsStore"))
-              print("credHelpers:", d.get("credHelpers"))
-          except Exception as e:
-              print("read failed:", repr(e))
+          AUTH=$(python3 - "$CFG" <<'PYEOF'
+          import json, sys
+          print(json.load(open(sys.argv[1]))['auths']['10.20.30.1:30003']['auth'])
           PYEOF
-      - name: Push probe
+          )
+          echo "=== token request with basic auth (no proxy)"
+          curl -sS -m 10 --noproxy '*' -u "$(echo "$AUTH" | base64 -d)" \
+            "http://10.20.30.1:30003/service/token?service=harbor-registry&scope=repository:library/livekit-pae:pull,push" \
+            -o /tmp/pprobe/token.json -w 'token http %{http_code}\n'
+          python3 - <<'PYEOF'
+          import json, base64
+          try:
+              d = json.load(open('/tmp/pprobe/token.json'))
+              t = d.get('token', '')
+              print('token len:', len(t), 'expires_in:', d.get('expires_in'))
+              p = t.split('.')[1]
+              p += '=' * (-len(p) % 4)
+              print('claims:', base64.urlsafe_b64decode(p).decode('utf-8', 'ignore')[:800])
+          except Exception as e:
+              print('token parse failed:', repr(e))
+          PYEOF
+          TOKEN=$(python3 -c "import json; print(json.load(open('/tmp/pprobe/token.json')).get('token',''))")
+          echo "=== POST blobs/uploads (no proxy)"
+          curl -sS -m 10 --noproxy '*' -D - -o /tmp/pprobe/post.out -X POST \
+            -H "Authorization: Bearer $TOKEN" \
+            "http://10.20.30.1:30003/v2/library/livekit-pae/blobs/uploads/" | head -20
+          echo "--- body"; head -c 400 /tmp/pprobe/post.out; echo
+          echo "=== HEAD manifest tag with token (no proxy)"
+          curl -sS -m 10 --noproxy '*' -o /dev/null -w 'manifest head %{http_code}\n' \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json" \
+            "http://10.20.30.1:30003/v2/library/livekit-pae/manifests/de923dffe5d7"
+          echo "=== Harbor api health (no proxy)"
+          curl -sS -m 10 --noproxy '*' http://10.20.30.1:30003/api/v2.0/health; echo
+      - name: Raw manifest put probe
+        run: |
+          set +e
+          TOKEN=$(python3 -c "import json; print(json.load(open('/tmp/pprobe/token.json')).get('token',''))")
+          CT="application/vnd.oci.image.index.v1+json"
+          echo "=== GET manifest de923dffe5d7"
+          curl -sS -m 15 --noproxy '*' -D /tmp/pprobe/get.hdr -o /tmp/pprobe/manifest.json \
+            -H "Authorization: Bearer $TOKEN" -H "Accept: $CT" \
+            "http://10.20.30.1:30003/v2/library/livekit-pae/manifests/de923dffe5d7"
+          head -20 /tmp/pprobe/get.hdr
+          head -c 400 /tmp/pprobe/manifest.json; echo
+          echo "=== PUT same manifest as tag pushprobe-raw"
+          curl -sS -m 20 --noproxy '*' -X PUT -D /tmp/pprobe/put.hdr -o /tmp/pprobe/put.body \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: $CT" \
+            --data-binary @/tmp/pprobe/manifest.json \
+            "http://10.20.30.1:30003/v2/library/livekit-pae/manifests/pushprobe-raw"
+          cat /tmp/pprobe/put.hdr
+          echo "--- body"; head -c 600 /tmp/pprobe/put.body; echo
+      - name: Push probe without proxy
         run: |
           set +e
           IMG=10.20.30.1:30003/library/livekit-pae
-          echo "=== tag existing old image and push (no new blobs)"
-          docker tag "$IMG:de923dffe5d7" "$IMG:pushprobe-manifest" && docker push "$IMG:pushprobe-manifest"
-          echo "manifest push exit: $?"
-          echo "=== build tiny image with one new blob"
-          mkdir -p /tmp/pprobe
-          printf 'FROM 10.20.30.1:30003/library/python:3.11-slim\nRUN head -c 1048576 /dev/urandom > /probe.bin\n' > /tmp/pprobe/Dockerfile
-          docker build -t "$IMG:pushprobe-blob" /tmp/pprobe
-          docker push "$IMG:pushprobe-blob"
-          echo "blob push exit: $?"
-          echo "=== raw registry upload probe"
-          TOKEN=$(curl -s -m 10 "http://10.20.30.1:30003/service/token?service=harbor-registry&scope=repository:library/livekit-pae:pull,push" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("token",""))')
-          echo "token len: ${#TOKEN}"
-          curl -s -m 10 -D - -o /tmp/pprobe/post.out -X POST -H "Authorization: Bearer $TOKEN" "http://10.20.30.1:30003/v2/library/livekit-pae/blobs/uploads/" | head -20
-          echo "--- body"; head -c 500 /tmp/pprobe/post.out; echo
-      - name: Harbor admin api probe
-        run: |
-          python3 - <<'PYEOF'
-          import base64, json, urllib.request, urllib.error
-          cfg = json.load(open('/home/wuzuhuang/.docker/config.json'))
-          auth = base64.b64decode(cfg['auths']['10.20.30.1:30003']['auth']).decode()
-          user, pw = auth.split(':', 1)
-          print('harbor user:', user)
-          def get(path):
-              req = urllib.request.Request('http://10.20.30.1:30003' + path, headers={'Authorization': 'Basic ' + base64.b64encode((user + ':' + pw).encode()).decode()})
-              try:
-                  r = urllib.request.urlopen(req, timeout=15)
-                  body = r.read().decode('utf-8', 'ignore')
-                  print(path, r.status, body[:1500])
-              except urllib.error.HTTPError as e:
-                  print(path, e.code, e.read().decode('utf-8', 'ignore')[:600])
-              except Exception as e:
-                  print(path, 'ERR', repr(e))
-          get('/api/v2.0/users/current')
-          get('/api/v2.0/configurations')
-          get('/api/v2.0/quotas?reference=project&reference_id=1')
-          get('/api/v2.0/systeminfo/volumes')
-          get('/api/v2.0/audit-logs?page=1&page_size=10')
-          PYEOF
+          echo "=== push existing manifest env without proxy vars"
+          env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy \
+            docker push "$IMG:pushprobe-manifest" 2>&1 | tail -15
+          echo "push exit: ${PIPESTATUS[0]}"
+          echo "=== re-tag old image as pushprobe2 and push"
+          docker tag "$IMG:de923dffe5d7" "$IMG:pushprobe2" && \
+          env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy -u ALL_PROXY -u all_proxy \
+            docker push "$IMG:pushprobe2" 2>&1 | tail -15
+          echo "push2 exit: ${PIPESTATUS[0]}"
       - name: Harbor api and registry probe
         run: |
           set +e
