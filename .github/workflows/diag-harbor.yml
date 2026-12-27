@@ -1,0 +1,36 @@
+name: Diagnose Harbor registry
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: [self-hosted]
+    timeout-minutes: 10
+    steps:
+      - name: Disk and docker info
+        run: |
+          echo "=== hostname: $(hostname)"
+          df -h
+          echo "=== inodes"
+          df -i
+          echo "=== docker system df"
+          docker system df || true
+          echo "=== docker ps"
+          docker ps -a --format '{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' || true
+          echo "=== docker info storage"
+          docker info 2>/dev/null | grep -Ei 'Storage Driver|Docker Root Dir|Server Version' || true
+      - name: Harbor api and registry probe
+        run: |
+          set +e
+          echo "=== harbor health"
+          curl -sS -m 10 http://10.20.30.1:30003/api/v2.0/health; echo
+          echo "=== registry v2"
+          curl -sS -m 10 -o /dev/null -w '%{http_code}\n' http://10.20.30.1:30003/v2/
+          echo "=== probe missing blob HEAD (no auth)"
+          curl -sS -m 10 -D - -o /dev/null -X HEAD http://10.20.30.1:30003/v2/library/livekit-pae/blobs/sha256:2503b183b1d5 | head -20
+          echo "=== harbor log docker ps grep"
+          docker ps --format '{{.Names}}' | grep -iE 'harbor|registry' || echo "no harbor containers on this docker host"
