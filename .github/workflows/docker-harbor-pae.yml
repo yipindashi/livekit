@@ -108,7 +108,7 @@ jobs:
           COUNT="$(docker exec "$NAME" python3 -c "import json,urllib.request; print(len(json.load(urllib.request.urlopen('http://127.0.0.1:8080/pae/api/examples', timeout=10))))")"
           echo "examples in catalog: $COUNT"
           [ "$COUNT" -gt 20 ]
-          docker exec "$NAME" python3 -c "import json,urllib.request; ps=[x['path'] for x in json.load(urllib.request.urlopen('http://127.0.0.1:8080/pae/api/examples', timeout=10))]; assert any(p.startswith('docs/examples/') for p in ps); assert any(p.startswith('complex-agents/') for p in ps); print('smoke ok')"
+          docker exec "$NAME" python3 -c "import json,urllib.request; ps=[x['path'] for x in json.load(urllib.request.urlopen('http://127.0.0.1:8080/pae/api/examples', timeout=10))]; assert any(p.startswith('docs/examples/') for p in ps); assert any(p.startswith('complex-agents/') for p in ps); print('smoke ok'); import importlib; importlib.import_module('dotenv'); importlib.import_module('yaml'); print('deps ok')"
           docker rm -f "$NAME" >/dev/null 2>&1 || true
           docker tag "$IMAGE_SHA" "$IMAGE:$TIME_TAG"
           docker tag "$IMAGE_SHA" "$IMAGE:latest"
@@ -122,6 +122,20 @@ jobs:
           if [ -n "${REGISTRY_USERNAME:-}" ] && [ -n "${REGISTRY_PASSWORD:-}" ]; then
             echo "$REGISTRY_PASSWORD" | docker login 10.20.30.1:30003 -u "$REGISTRY_USERNAME" --password-stdin
           fi
-          docker push "$IMAGE_SHA"
-          docker push "$IMAGE:$TIME_TAG"
-          docker push "$IMAGE:latest"
+          push_retry() {
+            local ref="$1"
+            local i
+            for i in 1 2 3 4; do
+              if docker push "$ref"; then
+                echo "pushed $ref (attempt $i)"
+                return 0
+              fi
+              echo "WARN: docker push $ref failed (attempt $i), retrying in 10s"
+              sleep 10
+            done
+            echo "ERROR: docker push $ref failed after 4 attempts"
+            return 1
+          }
+          push_retry "$IMAGE_SHA"
+          push_retry "$IMAGE:$TIME_TAG"
+          push_retry "$IMAGE:latest"

@@ -14,6 +14,20 @@ if ! pip install pyyaml python-dotenv requests; then
   exit 1
 fi
 
+echo "=== 预装 CPU 版 torch（避免 torch 默认依赖拉取整套 CUDA / nvidia 包，镜像会从约 13GB 缩到约 2GB）"
+TORCH_INSTALLED=0
+for idx in "https://download.pytorch.org/whl/cpu" "https://mirror.sjtu.edu.cn/pytorch-wheels/cpu"; do
+  if pip install --index-url "$idx" --extra-index-url https://pypi.tuna.tsinghua.edu.cn/simple "torch==2.9.1+cpu"; then
+    TORCH_INSTALLED=1
+    echo "=== CPU 版 torch 已安装（index: $idx）"
+    break
+  fi
+  echo "WARN: 从 $idx 安装 CPU 版 torch 失败，尝试下一个源"
+done
+if [ "$TORCH_INSTALLED" != "1" ]; then
+  echo "WARN: CPU 版 torch 安装失败，requirements 中的 moondream/kestrel 会尝试安装默认 torch（可能拉取 CUDA 依赖）"
+fi
+
 TOOLS_INSTALLED=0
 if ! command -v g++ >/dev/null 2>&1; then
   echo "=== 尝试安装编译工具（annoy 等源码包需要 g++）"
@@ -54,7 +68,7 @@ fi
 echo "=== 校验关键模块可导入"
 python3 - <<'PY'
 import importlib
-for mod in ("yaml", "dotenv", "json", "http.server", "livekit.agents"):
+for mod in ("yaml", "dotenv", "json", "http.server", "livekit.agents", "torch"):
     try:
         importlib.import_module(mod)
         print("ok:", mod)
