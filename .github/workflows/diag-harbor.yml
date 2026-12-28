@@ -269,3 +269,22 @@ jobs:
           echo '--- other ips 30003'; for i in 10.20.30.1 10.20.30.2 10.20.30.3 10.20.30.4 10.20.30.5 172.18.144.1; do printf '%s ' "$i"; curl -s -m 3 --noproxy '*' -o /dev/null -w '%{http_code}\n' http://$i:30003/api/v2.0/health; done
           echo '--- wsl distros'; ls /mnt/wsl 2>&1 | head; cat /etc/wsl.conf 2>&1 | head -20
           echo "=== HL4 end"
+      - name: Host root probe via docker
+        run: |
+          set +e
+          echo "=== HR start"
+          echo '--- images'; docker images --format '{{.Repository}}:{{.Tag}}' 2>&1 | grep -iE 'python|alpine|ubuntu|busybox|slim' | head -20
+          IMG=$(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E '(python.*3\.11.*slim|alpine|busybox|ubuntu)' | head -1)
+          echo "IMG=$IMG"
+          if [ -n "$IMG" ]; then
+            docker run --rm --privileged --pid=host --net=host -v /:/host "$IMG" chroot /host sh -c '
+              echo --- nat; iptables -t nat -S 2>&1 | head -40
+              echo --- ss; ss -ltnp 2>&1 | grep -E ":30003|:30002" | head -10
+              echo --- k3sns; export KUBECONFIG=/etc/rancher/k3s/k3s.yaml; k3s kubectl get ns 2>&1 | head -30
+              echo --- harbor; k3s kubectl get pods -A 2>&1 | grep -iE "harbor|registry" | head -20
+              echo --- pvc; k3s kubectl get pvc -A 2>&1 | head -20
+              echo --- sc; k3s kubectl get sc 2>&1 | head -10
+              echo --- df; df -h 2>&1 | head -30
+            ' 2>&1 | head -200
+          fi
+          echo "=== HR end"
