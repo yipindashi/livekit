@@ -255,3 +255,17 @@ jobs:
           echo '--- find'; find /home /opt /srv /var/lib -maxdepth 4 -iname '*harbor*' 2>/dev/null | head -20
           echo '--- cdp'; ls -la /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe >/dev/null 2>&1; echo ok
           echo '=== H2 end'
+      - name: Harbor locality probe 4
+        run: |
+          set +e
+          echo "=== HL4 start"
+          echo '--- ss 30003/5000'; ss -ltnp 2>/dev/null | grep -E ':30003|:30002|:5000|:8080' | head -20
+          echo '--- curl 30003 from WSL'; curl -s -m 5 --noproxy '*' -o /dev/null -w 'http %{http_code}\n' http://10.20.30.1:30003/api/v2.0/health
+          echo '--- systeminfo'; curl -s -m 5 --noproxy '*' http://10.20.30.1:30003/api/v2.0/systeminfo | head -c 600; echo
+          echo '--- ip route'; ip route | head -20
+          echo '--- iptables nat'; (iptables -t nat -S 2>&1 || true) | head -30
+          echo '--- k3s conf'; ls -la /etc/rancher/k3s/ 2>&1; cat /etc/rancher/k3s/registries.yaml 2>&1 | head -20
+          echo '--- harbor process'; ps auxww 2>/dev/null | grep -iE 'harbor|registry|nginx' | grep -v grep | cut -c1-160 | head -10
+          echo '--- other ips 30003'; for i in 10.20.30.1 10.20.30.2 10.20.30.3 10.20.30.4 10.20.30.5 172.18.144.1; do printf '%s ' "$i"; curl -s -m 3 --noproxy '*' -o /dev/null -w '%{http_code}\n' http://$i:30003/api/v2.0/health; done
+          echo '--- wsl distros'; ls /mnt/wsl 2>&1 | head; cat /etc/wsl.conf 2>&1 | head -20
+          echo "=== HL4 end"
