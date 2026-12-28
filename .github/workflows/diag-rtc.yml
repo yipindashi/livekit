@@ -1,0 +1,95 @@
+name: Diagnose LiveKit rtc sniff
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sniff:
+    runs-on: [self-hosted]
+    timeout-minutes: 15
+    steps:
+      - name: RTC media sniff
+        run: |
+          set +e
+          echo "=== SNIFF start"
+          IMG=$(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E 'python.*3\.11.*slim' | head -1)
+          echo "IMG=$IMG"
+          cat > /tmp/sniff.py <<'PYEOF'
+import socket, struct, time
+
+def stun_test(host, port, timeout=3.0):
+    tid = b'0123456789ab'
+    req = struct.pack('>HHI', 1, 0, 0x2112A442) + tid
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(timeout)
+    try:
+        s.sendto(req, (host, port))
+        data, addr = s.recvfrom(2048)
+        return 'ok len=%d type=%d addr=%s' % (len(data), struct.unpack('>H', data[:2])[0], addr)
+    except Exception as e:
+        return 'err %r' % (e,)
+    finally:
+        s.close()
+
+print('self_stun_7882', stun_test('10.20.30.1', 7882), flush=True)
+try:
+    t = socket.create_connection(('10.20.30.1', 7881), timeout=3)
+    t.close()
+    print('self_tcp_7881 ok', flush=True)
+except Exception as e:
+    print('self_tcp_7881 err', repr(e), flush=True)
+
+dur = 300
+end = time.time() + dur
+sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.ntohs(3))
+sock.settimeout(1.0)
+seen = {}
+first = {}
+print('sniff_start', time.strftime('%H:%M:%S'), 'dur', dur, flush=True)
+while time.time() < end:
+    try:
+        pkt, meta = sock.recvfrom(65535)
+    except socket.timeout:
+        continue
+    if len(pkt) < 34:
+        continue
+    if struct.unpack('!H', pkt[12:14])[0] != 0x0800:
+        continue
+    ip = pkt[14:]
+    ihl = (ip[0] & 0x0f) * 4
+    proto = ip[9]
+    src = socket.inet_ntoa(ip[12:16])
+    dst = socket.inet_ntoa(ip[16:20])
+    l4 = ip[ihl:]
+    if proto == 17 and len(l4) >= 8:
+        sport, dport = struct.unpack('!HH', l4[:4])
+        if dport in (7881, 7882) or sport in (7881, 7882):
+            key = ('udp', src, sport, dst, dport)
+            seen[key] = seen.get(key, 0) + 1
+            if key not in first:
+                first[key] = time.strftime('%H:%M:%S')
+    elif proto == 6 and len(l4) >= 20:
+        sport, dport = struct.unpack('!HH', l4[:4])
+        flags = l4[13]
+        if dport in (7881, 7882) or sport in (7881, 7882):
+            key = ('tcp', src, sport, dst, dport, 'flags=0x%02x' % flags)
+            seen[key] = seen.get(key, 0) + 1
+            if key not in first:
+                first[key] = time.strftime('%H:%M:%S')
+print('sniff_done', time.strftime('%H:%M:%S'), flush=True)
+for k, v in sorted(seen.items(), key=lambda x: -x[1])[:120]:
+    print(k, v, first.get(k), flush=True)
+PYEOF
+          ls -la /tmp/sniff.py
+          if [ -n "$IMG" ]; then
+            docker run --rm --privileged --net=host -v /tmp/sniff.py:/sniff.py:ro "$IMG" python3 /sniff.py 2>&1 | tail -200
+          else
+            echo "no python image found"
+            docker images --format '{{.Repository}}:{{.Tag}}' 2>&1 | head -30
+          fi
+          echo "--- wglink"
+          docker run --rm --privileged --pid=host --net=host -v /:/host "$IMG" chroot /host sh -c 'ip link show wg0 2>&1 | head -4; echo --- wg; wg show 2>&1 | head -30; echo --- neigh; ip neigh 2>&1 | head -20'
+          echo "=== SNIFF end"
