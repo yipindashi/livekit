@@ -331,3 +331,21 @@ jobs:
             echo --- logs; k3s kubectl -n livekit logs deploy/livekit-pae --tail=25 2>&1
           ' 2>&1 | head -80
           echo "=== RST end"
+      - name: LiveKit rtc media probe
+        run: |
+          set +e
+          echo "=== RTC start"
+          IMG=$(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E '(python.*3\.11.*slim|alpine|busybox|ubuntu)' | head -1)
+          docker run --rm --privileged --pid=host --net=host -v /:/host "$IMG" chroot /host sh -c '
+            export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+            echo --- ss; ss -lntup 2>&1 | grep -E ":(7880|7881|7882|7443) " | head -20
+            echo --- ip; ip -4 addr show 2>&1 | grep -E "inet " | head -20
+            echo --- route; ip route 2>&1 | head -20
+            echo --- wg; which wg 2>&1; wg show 2>&1 | head -40; ls /etc/wireguard 2>&1
+            echo --- ipt; iptables -S 2>&1 | head -30
+            echo --- iptnat; iptables -t nat -S 2>&1 | head -30
+            echo --- lkpod; k3s kubectl -n livekit get pods -o wide 2>&1
+            echo --- lklogs; k3s kubectl -n livekit logs deploy/livekit -c livekit --tail=100 2>&1 | tail -100
+            echo --- cm; k3s kubectl -n livekit get configmap livekit-config -o jsonpath="{.data.config\.yaml}" 2>&1 | head -40
+          ' 2>&1 | head -320
+          echo "=== RTC end"
