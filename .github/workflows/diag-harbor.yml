@@ -288,3 +288,18 @@ jobs:
             ' 2>&1 | head -200
           fi
           echo "=== HR end"
+      - name: Harbor registry volume inspect
+        run: |
+          set +e
+          echo "=== HVI start"
+          IMG=$(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E '(python.*3\.11.*slim|alpine|busybox|ubuntu)' | head -1)
+          docker run --rm --privileged --pid=host --net=host -v /:/host "$IMG" chroot /host sh -c '
+            export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+            echo --- pvc; k3s kubectl -n harbor get pvc harbor-registry -o custom-columns=NAME:.metadata.name,REQ:.spec.resources.requests.storage,CAP:.status.capacity.storage,SC:.spec.storageClassName,AGE:.metadata.creationTimestamp
+            echo --- regpod; k3s kubectl -n harbor get pods | grep registry
+            echo --- df; k3s kubectl -n harbor exec deploy/harbor-registry -c registry -- df -h /storage 2>&1
+            echo --- du; k3s kubectl -n harbor exec deploy/harbor-registry -c registry -- du -sh /storage/docker/registry/v2/repositories/library/* 2>&1 | tail -10
+            echo --- lhv; k3s kubectl -n longhorn-system get volumes.longhorn.io -o custom-columns=NAME:.metadata.name,SIZE:.spec.size,SC:.status.state,ROBUST:.status.robustness,NODE:.status.currentNodeID 2>&1 | head -25
+            echo --- nor; k3s kubectl -n longhorn-system get nodes.longhorn.io 2>&1 | head -10
+          ' 2>&1 | head -120
+          echo "=== HVI end"
