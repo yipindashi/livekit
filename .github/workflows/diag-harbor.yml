@@ -142,30 +142,30 @@ jobs:
           CFG="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
           AUTH=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['auths']['10.20.30.1:30003']['auth'])" "$CFG")
           echo "=== users/current (no proxy)"
-          curl -sS -m 10 --noproxy '*' -u "$(echo "$AUTH" | base64 -d)" -w '\nHTTP %{http_code}\n' http://10.20.30.1:30003/api/v2.0/users/current
+          curl -sS -m 10 --noproxy '*' -u "$(echo "$AUTH" | base64 -d)" -w '\nHTTP %{http_code}\n' http://10.20.30.1:30003/api/v2.0/users/current; echo
           echo "=== akshare-gateway artifacts via api (auth)"
           curl -sS -m 20 --noproxy '*' -u "$(echo "$AUTH" | base64 -d)" "http://10.20.30.1:30003/api/v2.0/projects/library/repositories/akshare-gateway/artifacts?page_size=100&with_tag=true" -o /tmp/pprobe/ak.json -w 'HTTP %{http_code}\n'
           python3 - <<'PYEOF'
-import json
-try:
-    arr = json.load(open('/tmp/pprobe/ak.json'))
-    print('count', len(arr))
-    for a in arr:
-        tags = [t['name'] for t in (a.get('tags') or [])]
-        print(str(a.get('digest'))[:20], a.get('size'), a.get('push_time'), tags)
-except Exception as e:
-    print('parse failed', repr(e))
-PYEOF
+          import json
+          try:
+              arr = json.load(open('/tmp/pprobe/ak.json'))
+              print('count', len(arr))
+              for a in arr:
+                  tags = [t['name'] for t in (a.get('tags') or [])]
+                  print(str(a.get('digest'))[:20], a.get('size'), a.get('push_time'), tags)
+          except Exception as e:
+              print('parse failed', repr(e))
+          PYEOF
           echo "=== token claims akshare delete scope (no proxy)"
           curl -sS -m 10 --noproxy '*' -u "$(echo "$AUTH" | base64 -d)" "http://10.20.30.1:30003/service/token?service=harbor-registry&scope=repository:library/akshare-gateway:pull,push,delete" -o /tmp/pprobe/ak-token.json -w 'HTTP %{http_code}\n'
           python3 - <<'PYEOF'
-import json, base64
-try:
-    d = json.load(open('/tmp/pprobe/ak-token.json'))
-    t = d.get('token','')
-    p=t.split('.')[1]; p+='='*(-len(p)%4)
-    print('token len', len(t))
-    print('claims', base64.urlsafe_b64decode(p).decode('utf-8','ignore')[:800])
-except Exception as e:
-    print('token parse failed', repr(e))
-PYEOF
+          import json, base64
+          try:
+              d = json.load(open('/tmp/pprobe/ak-token.json'))
+              t = d.get('token','')
+              p=t.split('.')[1]; p+='='*(-len(p)%4)
+              print('token len', len(t))
+              print('claims', base64.urlsafe_b64decode(p).decode('utf-8','ignore')[:800])
+          except Exception as e:
+              print('token parse failed', repr(e))
+          PYEOF
