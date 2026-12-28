@@ -191,3 +191,25 @@ jobs:
           curl -sS -m 10 --noproxy '*' -u "$(echo "$AUTH" | base64 -d)" -o /dev/null -w 'quotas HTTP %{http_code}\n' "http://10.20.30.1:30003/api/v2.0/quotas?reference=project&reference_id=1"
           curl -sS -m 10 --noproxy '*' -u "$(echo "$AUTH" | base64 -d)" -o /dev/null -w 'replication HTTP %{http_code}\n' "http://10.20.30.1:30003/api/v2.0/replication/policies"
           echo "=== GCPROBE end"
+      - name: Windows harbor location probe 2
+        run: |
+          set +e
+          echo "=== WIN2 start"
+          PS=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
+          echo "=== cmd1"
+          "$PS" -NoProfile -EncodedCommand RwBlAHQALQBOAGUAdABUAEMAUABDAG8AbgBuAGUAYwB0AGkAbwBuACAALQBMAG8AYwBhAGwAUABvAHIAdAAgADMAMAAwADAAMwAgAC0ARQByAHIAbwByAEEAYwB0AGkAbwBuACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAHwAIABTAGUAbABlAGMAdAAgAEwAbwBjAGEAbABBAGQAZAByAGUAcwBzACwATABvAGMAYQBsAFAAbwByAHQALABPAHcAbgBpAG4AZwBQAHIAbwBjAGUAcwBzACAAfAAgAEMAbwBuAHYAZQByAHQAVABvAC0ASgBzAG8AbgAgAC0AQwBvAG0AcAByAGUAcwBzAA== 2>&1 | head -40
+          echo "=== cmd2"
+          "$PS" -NoProfile -EncodedCommand RwBlAHQALQBQAHIAbwBjAGUAcwBzACAALQBOAGEAbQBlACAAKgBoAGEAcgBiAG8AcgAqACwAKgByAGUAZwBpAHMAdAByAHkAKgAsACoAZABvAGMAawBlAHIAKgAgAC0ARQByAHIAbwByAEEAYwB0AGkAbwBuACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAHwAIABTAGUAbABlAGMAdAAgAEkAZAAsAFAAcgBvAGMAZQBzAHMATgBhAG0AZQAsAFAAYQB0AGgAIAB8ACAAQwBvAG4AdgBlAHIAdABUAG8ALQBKAHMAbwBuAA== 2>&1 | head -40
+          echo "=== cmd3"
+          "$PS" -NoProfile -EncodedCommand bgBlAHQAcwBoACAAaQBuAHQAZQByAGYAYQBjAGUAIABwAG8AcgB0AHAAcgBvAHgAeQAgAHMAaABvAHcAIABhAGwAbAA= 2>&1 | head -40
+          echo "=== cmd4"
+          "$PS" -NoProfile -EncodedCommand RwBlAHQALQBQAFMARAByAGkAdgBlACAALQBQAFMAUAByAG8AdgBpAGQAZQByACAARgBpAGwAZQBTAHkAcwB0AGUAbQAgAHwAIABGAG8AcgBtAGEAdAAtAFQAYQBiAGwAZQAgAE4AYQBtAGUALABVAHMAZQBkACwARgByAGUAZQAgAC0AQQB1AHQAbwBTAGkAegBlAA== 2>&1 | head -40
+          echo "=== cmd5"
+          "$PS" -NoProfile -EncodedCommand RwBlAHQALQBDAGgAaQBsAGQASQB0AGUAbQAgAEMAOgBcACAALQBEAGkAcgBlAGMAdABvAHIAeQAgAC0ARQByAHIAbwByAEEAYwB0AGkAbwBuACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAHwAIABTAGUAbABlAGMAdAAgAC0ARQB4AHAAYQBuAGQAIABGAHUAbABsAE4AYQBtAGUA 2>&1 | head -40
+          echo "=== cmd6"
+          "$PS" -NoProfile -EncodedCommand RwBlAHQALQBDAGgAaQBsAGQASQB0AGUAbQAgAEQAOgBcACAALQBEAGkAcgBlAGMAdABvAHIAeQAgAC0ARQByAHIAbwByAEEAYwB0AGkAbwBuACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAHwAIABTAGUAbABlAGMAdAAgAC0ARQB4AHAAYQBuAGQAIABGAHUAbABsAE4AYQBtAGUA 2>&1 | head -40
+          echo "=== cmd7"
+          "$PS" -NoProfile -EncodedCommand RwBlAHQALQBDAGgAaQBsAGQASQB0AGUAbQAgAEUAOgBcACAALQBEAGkAcgBlAGMAdABvAHIAeQAgAC0ARQByAHIAbwByAEEAYwB0AGkAbwBuACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAHwAIABTAGUAbABlAGMAdAAgAC0ARQB4AHAAYQBuAGQAIABGAHUAbABsAE4AYQBtAGUA 2>&1 | head -40
+          echo "=== cmd8"
+          "$PS" -NoProfile -EncodedCommand dwBzAGwALgBlAHgAZQAgAC0AbAAgAC0AdgA= 2>&1 | head -40
+          echo "=== WIN2 end"
