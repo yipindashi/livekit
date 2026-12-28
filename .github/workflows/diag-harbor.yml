@@ -213,3 +213,17 @@ jobs:
           echo "=== cmd8"
           "$PS" -NoProfile -EncodedCommand dwBzAGwALgBlAHgAZQAgAC0AbAAgAC0AdgA= 2>&1 | head -40
           echo "=== WIN2 end"
+      - name: Windows docker harbor probe
+        run: |
+          set +e
+          echo "=== WIN3 start"
+          PS=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
+          echo "=== w1"
+          "$PS" -NoProfile -EncodedCommand RwBlAHQALQBDAG8AbQBtAGEAbgBkACAAZABvAGMAawBlAHIAIAAtAEUAcgByAG8AcgBBAGMAdABpAG8AbgAgAFMAaQBsAGUAbgB0AGwAeQBDAG8AbgB0AGkAbgB1AGUAIAB8ACAAUwBlAGwAZQBjAHQAIAAtAEUAeABwAGEAbgBkACAAUwBvAHUAcgBjAGUA 2>&1 | head -60
+          echo "=== w2"
+          "$PS" -NoProfile -EncodedCommand ZABvAGMAawBlAHIAIAB2AGUAcgBzAGkAbwBuACAALQAtAGYAbwByAG0AYQB0ACAAJwB7AHsALgBTAGUAcgB2AGUAcgAuAFYAZQByAHMAaQBvAG4AfQB9ACcAIAAyAD4AJgAxAA== 2>&1 | head -60
+          echo "=== w3"
+          "$PS" -NoProfile -EncodedCommand ZABvAGMAawBlAHIAIABwAHMAIAAtAGEAIAAtAC0AZgBvAHIAbQBhAHQAIAAnAHsAewAuAE4AYQBtAGUAcwB9AH0AfAB7AHsALgBJAG0AYQBnAGUAfQB9AHwAewB7AC4AUwB0AGEAdAB1AHMAfQB9ACcAIAAyAD4AJgAxAA== 2>&1 | head -60
+          echo "=== w4"
+          "$PS" -NoProfile -EncodedCommand RwBlAHQALQBDAGgAaQBsAGQASQB0AGUAbQAgAEUAOgBcAGQAbwBjAGsAZQByAF8AZABhAHQAYQAgAC0ARQByAHIAbwByAEEAYwB0AGkAbwBuACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAHwAIABTAGUAbABlAGMAdAAgAE4AYQBtAGUALABMAGUAbgBnAHQAaAAsAEwAYQBzAHQAVwByAGkAdABlAFQAaQBtAGUAIAB8ACAARgBvAHIAbQBhAHQALQBUAGEAYgBsAGUAIAAtAEEAdQB0AG8AUwBpAHoAZQAgADIAPgAmADEA 2>&1 | head -60
+          echo "=== WIN3 end"
