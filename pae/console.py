@@ -17,7 +17,7 @@ import urllib.request
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 REPO = Path(os.environ.get("PAE_REPO", "/app/repo"))
 PORT = int(os.environ.get("PAE_PORT", "8080"))
@@ -185,6 +185,7 @@ class Run:
         self.status = "starting"
         self.exit_code = None
         self.room_note = ""
+        self.worker_ready = False
 
     def log_line(self, line):
         ts = time.strftime("%H:%M:%S")
@@ -195,6 +196,9 @@ def pump_logs(run):
     try:
         for raw in iter(run.proc.stdout.readline, ""):
             run.log_line(raw)
+            if not run.worker_ready and "registered worker" in raw:
+                run.worker_ready = True
+                run.log_line("[pae] worker 已注册，现在可以点击「进入房间」")
     except Exception as exc:
         run.log_line("log pump error: %s" % exc)
     run.exit_code = run.proc.wait()
@@ -218,7 +222,6 @@ def start_example(item_id):
             return 429, {"error": "已达并发上限 %d，请先停止一个示例" % MAX_RUNNING, "running": [r.id for r in running]}
         run = Run(item_id)
         RUNS[item_id] = run
-    run.room_note = ensure_room(run.room)
     workdir = REPO / item["dir"]
     script = workdir / item["file"]
     env = os.environ.copy()
@@ -282,6 +285,25 @@ def stop_example(item_id):
     return 200, {"stopping": item_id}
 
 
+def enter_example(item_id):
+    run = RUNS.get(item_id)
+    if not run:
+        return 404, {"error": "未启动该示例"}
+    if run.proc is None or run.proc.poll() is not None:
+        return 409, {"error": "agent 进程已退出，请重新启动", "status": run.status}
+    deadline = time.time() + 15
+    while time.time() < deadline and not run.worker_ready and run.proc.poll() is None:
+        time.sleep(0.5)
+    if run.proc.poll() is not None:
+        return 409, {"error": "agent 进程已退出，请重新启动", "status": run.status}
+    note = ensure_room(run.room)
+    with STATE_LOCK:
+        run.room_note = note
+    out = run_summary(run)
+    out["roomUrl"] = "/rooms/" + quote(run.room, safe="")
+    return 200, out
+
+
 def run_summary(run):
     alive = run.proc is not None and run.proc.poll() is None
     return {
@@ -290,6 +312,7 @@ def run_summary(run):
         "roomNote": run.room_note,
         "status": run.status,
         "alive": alive,
+        "workerReady": run.worker_ready,
         "exitCode": run.exit_code,
         "started": run.started,
         "logs": list(run.logs)[-120:],
@@ -375,6 +398,15 @@ async function act(kind, id) {
 function roomUrl(room) {
   return '/rooms/' + encodeURIComponent(room);
 }
+async function enterRoom(id) {
+  const w = window.open('about:blank', '_blank');
+  const r = await fetch(API + '/enter?id=' + encodeURIComponent(id), { method: 'POST' });
+  const j = await r.json();
+  if (!r.ok) { if (w) w.close(); alert(j.error || '无法进入房间'); await refreshStatus(); return; }
+  const url = j.roomUrl || roomUrl(j.room);
+  if (w) w.location = url; else location.href = url;
+  await refreshStatus();
+}
 function render() {
   const q = document.getElementById('search').value.trim().toLowerCase();
   const cat = document.getElementById('cat').value;
@@ -399,7 +431,8 @@ function render() {
       ${(x.envKeys||[]).length ? '<div class="meta">当前未配置任何第三方 key，启动后会因缺少对应 key 而报错或退出</div>' : ''}
       <div class="actions">
         ${alive ? `<button class="stop" onclick="act('stop','${esc(x.id)}')">停止</button>` : `<button class="start" onclick="act('start','${esc(x.id)}')">启动</button>`}
-        ${run && run.room ? `<a class="link" target="_blank" rel="noopener" href="${esc(roomUrl(run.room))}">进入房间 ${esc(run.room)}</a>` : ''}
+        ${alive && run.workerReady ? `<button class="link" onclick="enterRoom('${esc(x.id)}')">进入房间 ${esc(run.room)}</button>` : ''}
+        ${run && alive && !run.workerReady ? `<span class="status">等待 worker 注册…</span>` : ''}
         ${run ? `<button class="start" style="background:#374151" onclick="toggleLogs('${esc(x.id)}')">${openLogs[x.id] ? '收起日志' : '查看日志'}</button>` : ''}
         <span class="status">${run ? esc(run.status) + (run.exitCode != null ? ' (' + run.exitCode + ')' : '') : '未运行'}</span>
       </div>
@@ -478,6 +511,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(code, payload)
         if path == "/api/stop":
             code, payload = stop_example(rid)
+            return self._json(code, payload)
+        if path == "/api/enter":
+            code, payload = enter_example(rid)
             return self._json(code, payload)
         return self._json(404, {"error": "not found"})
 
