@@ -240,3 +240,18 @@ jobs:
           echo '--- curl local'; curl -s -o /dev/null -w 'http30003 %{http_code}\n' -m 5 http://127.0.0.1:30003/v2/
           echo '--- route'; ip route get 10.20.30.1 2>&1; ip -4 addr show | grep inet | head
           echo '=== WL1 end'
+      - name: Harbor location round2
+        run: |
+          set +e
+          echo "=== H2 start"
+          echo '--- ss30003'; ss -ltn 2>&1 | grep -E ':(30003|30001|443|80) ' | head -20
+          echo '--- k3syaml'; ls -l /etc/rancher/k3s/k3s.yaml 2>&1
+          echo '--- k3sns'; KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get ns 2>&1 | head -30
+          echo '--- k3spods'; KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get pods -A 2>&1 | grep -iE 'harbor|registry|argocd' | head -30
+          echo '--- k3sproc'; k3s crictl ps 2>&1 | head -20
+          echo '--- rangsu'; ls -ld /var/lib/rancher/k3s/storage 2>&1; ls /var/lib/rancher/k3s/storage 2>&1 | head -20
+          echo '--- inodes'; df -i / 2>&1
+          echo '--- dockervol'; ls -la /var/lib/docker/volumes 2>&1 | head -20
+          echo '--- find'; find /home /opt /srv /var/lib -maxdepth 4 -iname '*harbor*' 2>/dev/null | head -20
+          echo '--- cdp'; ls -la /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe >/dev/null 2>&1; echo ok
+          echo '=== H2 end'
