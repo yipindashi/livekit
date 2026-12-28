@@ -317,3 +317,17 @@ jobs:
             echo --- df; k3s kubectl -n harbor exec deploy/harbor-registry -c registry -- df -h /storage 2>&1
           ' 2>&1 | head -80
           echo "=== EXP end"
+      - name: Restart livekit-pae and verify
+        run: |
+          set +e
+          echo "=== RST start"
+          IMG=$(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E '(python.*3\.11.*slim|alpine|busybox|ubuntu)' | head -1)
+          docker run --rm --privileged --pid=host --net=host -v /:/host "$IMG" chroot /host sh -c '
+            export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+            echo --- before; k3s kubectl -n livekit get pods -l app=livekit-pae -o wide 2>&1
+            k3s kubectl -n livekit delete pod -l app=livekit-pae 2>&1
+            for i in 1 2 3 4 5 6 7 8; do sleep 10; echo "--- wait $i"; k3s kubectl -n livekit get pods -l app=livekit-pae -o custom-columns=NAME:.metadata.name,READY:.status.containerStatuses[0].ready,IMAGEID:.status.containerStatuses[0].imageID,PHASE:.status.phase 2>&1; done
+            echo --- describe; k3s kubectl -n livekit describe pod -l app=livekit-pae 2>&1 | grep -E "Image:|Image ID:|State:|Reason:|Events:" | head -20
+            echo --- logs; k3s kubectl -n livekit logs deploy/livekit-pae --tail=25 2>&1
+          ' 2>&1 | head -80
+          echo "=== RST end"
