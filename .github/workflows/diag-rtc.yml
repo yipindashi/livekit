@@ -17,72 +17,7 @@ jobs:
           echo "=== SNIFF start"
           IMG=$(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E 'python.*3\.11.*slim' | head -1)
           echo "IMG=$IMG"
-          cat > /tmp/sniff.py <<'PYEOF'
-import socket, struct, time
-
-def stun_test(host, port, timeout=3.0):
-    tid = b'0123456789ab'
-    req = struct.pack('>HHI', 1, 0, 0x2112A442) + tid
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.settimeout(timeout)
-    try:
-        s.sendto(req, (host, port))
-        data, addr = s.recvfrom(2048)
-        return 'ok len=%d type=%d addr=%s' % (len(data), struct.unpack('>H', data[:2])[0], addr)
-    except Exception as e:
-        return 'err %r' % (e,)
-    finally:
-        s.close()
-
-print('self_stun_7882', stun_test('10.20.30.1', 7882), flush=True)
-try:
-    t = socket.create_connection(('10.20.30.1', 7881), timeout=3)
-    t.close()
-    print('self_tcp_7881 ok', flush=True)
-except Exception as e:
-    print('self_tcp_7881 err', repr(e), flush=True)
-
-dur = 300
-end = time.time() + dur
-sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.ntohs(3))
-sock.settimeout(1.0)
-seen = {}
-first = {}
-print('sniff_start', time.strftime('%H:%M:%S'), 'dur', dur, flush=True)
-while time.time() < end:
-    try:
-        pkt, meta = sock.recvfrom(65535)
-    except socket.timeout:
-        continue
-    if len(pkt) < 34:
-        continue
-    if struct.unpack('!H', pkt[12:14])[0] != 0x0800:
-        continue
-    ip = pkt[14:]
-    ihl = (ip[0] & 0x0f) * 4
-    proto = ip[9]
-    src = socket.inet_ntoa(ip[12:16])
-    dst = socket.inet_ntoa(ip[16:20])
-    l4 = ip[ihl:]
-    if proto == 17 and len(l4) >= 8:
-        sport, dport = struct.unpack('!HH', l4[:4])
-        if dport in (7881, 7882) or sport in (7881, 7882):
-            key = ('udp', src, sport, dst, dport)
-            seen[key] = seen.get(key, 0) + 1
-            if key not in first:
-                first[key] = time.strftime('%H:%M:%S')
-    elif proto == 6 and len(l4) >= 20:
-        sport, dport = struct.unpack('!HH', l4[:4])
-        flags = l4[13]
-        if dport in (7881, 7882) or sport in (7881, 7882):
-            key = ('tcp', src, sport, dst, dport, 'flags=0x%02x' % flags)
-            seen[key] = seen.get(key, 0) + 1
-            if key not in first:
-                first[key] = time.strftime('%H:%M:%S')
-print('sniff_done', time.strftime('%H:%M:%S'), flush=True)
-for k, v in sorted(seen.items(), key=lambda x: -x[1])[:120]:
-    print(k, v, first.get(k), flush=True)
-PYEOF
+          printf '%s' 'aW1wb3J0IHNvY2tldCwgc3RydWN0LCB0aW1lCgpkZWYgc3R1bl90ZXN0KGhvc3QsIHBvcnQsIHRpbWVvdXQ9My4wKToKICAgIHRpZCA9IGInMDEyMzQ1Njc4OWFiJwogICAgcmVxID0gc3RydWN0LnBhY2soJz5ISEknLCAxLCAwLCAweDIxMTJBNDQyKSArIHRpZAogICAgcyA9IHNvY2tldC5zb2NrZXQoc29ja2V0LkFGX0lORVQsIHNvY2tldC5TT0NLX0RHUkFNKQogICAgcy5zZXR0aW1lb3V0KHRpbWVvdXQpCiAgICB0cnk6CiAgICAgICAgcy5zZW5kdG8ocmVxLCAoaG9zdCwgcG9ydCkpCiAgICAgICAgZGF0YSwgYWRkciA9IHMucmVjdmZyb20oMjA0OCkKICAgICAgICByZXR1cm4gJ29rIGxlbj0lZCB0eXBlPSVkIGFkZHI9JXMnICUgKGxlbihkYXRhKSwgc3RydWN0LnVucGFjaygnPkgnLCBkYXRhWzoyXSlbMF0sIGFkZHIpCiAgICBleGNlcHQgRXhjZXB0aW9uIGFzIGU6CiAgICAgICAgcmV0dXJuICdlcnIgJXInICUgKGUsKQogICAgZmluYWxseToKICAgICAgICBzLmNsb3NlKCkKCnByaW50KCdzZWxmX3N0dW5fNzg4MicsIHN0dW5fdGVzdCgnMTAuMjAuMzAuMScsIDc4ODIpLCBmbHVzaD1UcnVlKQp0cnk6CiAgICB0ID0gc29ja2V0LmNyZWF0ZV9jb25uZWN0aW9uKCgnMTAuMjAuMzAuMScsIDc4ODEpLCB0aW1lb3V0PTMpCiAgICB0LmNsb3NlKCkKICAgIHByaW50KCdzZWxmX3RjcF83ODgxIG9rJywgZmx1c2g9VHJ1ZSkKZXhjZXB0IEV4Y2VwdGlvbiBhcyBlOgogICAgcHJpbnQoJ3NlbGZfdGNwXzc4ODEgZXJyJywgcmVwcihlKSwgZmx1c2g9VHJ1ZSkKCmR1ciA9IDI3MAplbmQgPSB0aW1lLnRpbWUoKSArIGR1cgpzb2NrID0gc29ja2V0LnNvY2tldChzb2NrZXQuQUZfUEFDS0VULCBzb2NrZXQuU09DS19SQVcsIHNvY2tldC5udG9ocygzKSkKc29jay5zZXR0aW1lb3V0KDEuMCkKc2VlbiA9IHt9CmZpcnN0ID0ge30KcHJpbnQoJ3NuaWZmX3N0YXJ0JywgdGltZS5zdHJmdGltZSgnJUg6JU06JVMnKSwgJ2R1cicsIGR1ciwgZmx1c2g9VHJ1ZSkKd2hpbGUgdGltZS50aW1lKCkgPCBlbmQ6CiAgICB0cnk6CiAgICAgICAgcGt0LCBtZXRhID0gc29jay5yZWN2ZnJvbSg2NTUzNSkKICAgIGV4Y2VwdCBzb2NrZXQudGltZW91dDoKICAgICAgICBjb250aW51ZQogICAgaWYgbGVuKHBrdCkgPCAzNDoKICAgICAgICBjb250aW51ZQogICAgaWYgc3RydWN0LnVucGFjaygnIUgnLCBwa3RbMTI6MTRdKVswXSAhPSAweDA4MDA6CiAgICAgICAgY29udGludWUKICAgIGlwID0gcGt0WzE0Ol0KICAgIGlobCA9IChpcFswXSAmIDB4MGYpICogNAogICAgcHJvdG8gPSBpcFs5XQogICAgc3JjID0gc29ja2V0LmluZXRfbnRvYShpcFsxMjoxNl0pCiAgICBkc3QgPSBzb2NrZXQuaW5ldF9udG9hKGlwWzE2OjIwXSkKICAgIGw0ID0gaXBbaWhsOl0KICAgIGlmIHByb3RvID09IDE3IGFuZCBsZW4obDQpID49IDg6CiAgICAgICAgc3BvcnQsIGRwb3J0ID0gc3RydWN0LnVucGFjaygnIUhIJywgbDRbOjRdKQogICAgICAgIGlmIGRwb3J0IGluICg3ODgxLCA3ODgyKSBvciBzcG9ydCBpbiAoNzg4MSwgNzg4Mik6CiAgICAgICAgICAgIGtleSA9ICgndWRwJywgc3JjLCBzcG9ydCwgZHN0LCBkcG9ydCkKICAgICAgICAgICAgc2VlbltrZXldID0gc2Vlbi5nZXQoa2V5LCAwKSArIDEKICAgICAgICAgICAgaWYga2V5IG5vdCBpbiBmaXJzdDoKICAgICAgICAgICAgICAgIGZpcnN0W2tleV0gPSB0aW1lLnN0cmZ0aW1lKCclSDolTTolUycpCiAgICBlbGlmIHByb3RvID09IDYgYW5kIGxlbihsNCkgPj0gMjA6CiAgICAgICAgc3BvcnQsIGRwb3J0ID0gc3RydWN0LnVucGFjaygnIUhIJywgbDRbOjRdKQogICAgICAgIGZsYWdzID0gbDRbMTNdCiAgICAgICAgaWYgZHBvcnQgaW4gKDc4ODEsIDc4ODIpIG9yIHNwb3J0IGluICg3ODgxLCA3ODgyKToKICAgICAgICAgICAga2V5ID0gKCd0Y3AnLCBzcmMsIHNwb3J0LCBkc3QsIGRwb3J0LCAnZmxhZ3M9MHglMDJ4JyAlIGZsYWdzKQogICAgICAgICAgICBzZWVuW2tleV0gPSBzZWVuLmdldChrZXksIDApICsgMQogICAgICAgICAgICBpZiBrZXkgbm90IGluIGZpcnN0OgogICAgICAgICAgICAgICAgZmlyc3Rba2V5XSA9IHRpbWUuc3RyZnRpbWUoJyVIOiVNOiVTJykKcHJpbnQoJ3NuaWZmX2RvbmUnLCB0aW1lLnN0cmZ0aW1lKCclSDolTTolUycpLCBmbHVzaD1UcnVlKQpmb3IgaywgdiBpbiBzb3J0ZWQoc2Vlbi5pdGVtcygpLCBrZXk9bGFtYmRhIHg6IC14WzFdKVs6MTIwXToKICAgIHByaW50KGssIHYsIGZpcnN0LmdldChrKSwgZmx1c2g9VHJ1ZSkKCg==' | base64 -d > /tmp/sniff.py
           ls -la /tmp/sniff.py
           if [ -n "$IMG" ]; then
             docker run --rm --privileged --net=host -v /tmp/sniff.py:/sniff.py:ro "$IMG" python3 /sniff.py 2>&1 | tail -200
@@ -91,5 +26,7 @@ PYEOF
             docker images --format '{{.Repository}}:{{.Tag}}' 2>&1 | head -30
           fi
           echo "--- wglink"
-          docker run --rm --privileged --pid=host --net=host -v /:/host "$IMG" chroot /host sh -c 'ip link show wg0 2>&1 | head -4; echo --- wg; wg show 2>&1 | head -30; echo --- neigh; ip neigh 2>&1 | head -20'
+          if [ -n "$IMG" ]; then
+            docker run --rm --privileged --pid=host --net=host -v /:/host "$IMG" chroot /host sh -c 'ip link show wg0 2>&1 | head -4; echo --- wg; wg show 2>&1 | head -30; echo --- neigh; ip neigh 2>&1 | head -20'
+          fi
           echo "=== SNIFF end"
