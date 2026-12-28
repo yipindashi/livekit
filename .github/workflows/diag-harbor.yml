@@ -227,3 +227,16 @@ jobs:
           echo "=== w4"
           "$PS" -NoProfile -EncodedCommand RwBlAHQALQBDAGgAaQBsAGQASQB0AGUAbQAgAEUAOgBcAGQAbwBjAGsAZQByAF8AZABhAHQAYQAgAC0ARQByAHIAbwByAEEAYwB0AGkAbwBuACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQAgAHwAIABTAGUAbABlAGMAdAAgAE4AYQBtAGUALABMAGUAbgBnAHQAaAAsAEwAYQBzAHQAVwByAGkAdABlAFQAaQBtAGUAIAB8ACAARgBvAHIAbQBhAHQALQBUAGEAYgBsAGUAIAAtAEEAdQB0AG8AUwBpAHoAZQAgADIAPgAmADEA 2>&1 | head -60
           echo "=== WIN3 end"
+      - name: WSL harbor locality probe
+        run: |
+          set +e
+          echo "=== WL1 start"
+          echo '--- ss'; ss -ltn 2>&1 | head -60
+          echo '--- ps'; ps auxww 2>/dev/null | grep -iE 'harbor|registry|nginx|containerd|k3s|docker' | grep -v grep | cut -c1-200 | head -30
+          echo '--- ctx'; docker context ls 2>&1; docker info --format '{{.Name}} | {{.DockerRootDir}} | {{.Driver}}' 2>&1
+          echo '--- sock'; ls -la /var/run/docker.sock /run/docker.sock 2>&1
+          echo '--- findmnt'; findmnt -rn -o TARGET,SOURCE,FSTYPE,SIZE,USED,AVAIL 2>&1 | head -40
+          echo '--- df'; df -h / /var/lib/docker /home 2>&1
+          echo '--- curl local'; curl -s -o /dev/null -w 'http30003 %{http_code}\n' -m 5 http://127.0.0.1:30003/v2/
+          echo '--- route'; ip route get 10.20.30.1 2>&1; ip -4 addr show | grep inet | head
+          echo '=== WL1 end'
