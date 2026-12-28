@@ -11,22 +11,39 @@ jobs:
     runs-on: [self-hosted]
     timeout-minutes: 15
     steps:
+      - name: Host net checks
+        run: |
+          set +e
+          echo "=== HNC start"
+          IMG=$(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E 'python.*3\.11.*slim' | head -1)
+          echo "IMG=$IMG"
+          echo "--- route 27.149.39.101"
+          ip route get 27.149.39.101 2>&1
+          echo "--- route 10.68.252.218"
+          ip route get 10.68.252.218 2>&1
+          echo "--- rules"
+          ip rule 2>&1 | head -30
+          echo "--- ss 7882"
+          ss -ulpn 2>&1 | grep -E '788[12]' | head -20
+          echo "--- iptables 788x"
+          iptables-save 2>&1 | grep -E '788[12]' | head -40
+          echo "--- nft 788x"
+          nft list ruleset 2>&1 | grep -E '788[12]' | head -40
+          echo "--- sysctl rp_filter"
+          sysctl net.ipv4.conf.all.rp_filter net.ipv4.conf.wg0.rp_filter net.ipv4.conf.eth0.rp_filter 2>&1
+          echo "=== HNC end"
       - name: RTC media sniff
         run: |
           set +e
           echo "=== SNIFF start"
           IMG=$(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -E 'python.*3\.11.*slim' | head -1)
           echo "IMG=$IMG"
-          printf '%s' 'aW1wb3J0IHNvY2tldCwgc3RydWN0LCB0aW1lCgpkZWYgc3R1bl90ZXN0KGhvc3QsIHBvcnQsIHRpbWVvdXQ9My4wKToKICAgIHRpZCA9IGInMDEyMzQ1Njc4OWFiJwogICAgcmVxID0gc3RydWN0LnBhY2soJz5ISEknLCAxLCAwLCAweDIxMTJBNDQyKSArIHRpZAogICAgcyA9IHNvY2tldC5zb2NrZXQoc29ja2V0LkFGX0lORVQsIHNvY2tldC5TT0NLX0RHUkFNKQogICAgcy5zZXR0aW1lb3V0KHRpbWVvdXQpCiAgICB0cnk6CiAgICAgICAgcy5zZW5kdG8ocmVxLCAoaG9zdCwgcG9ydCkpCiAgICAgICAgZGF0YSwgYWRkciA9IHMucmVjdmZyb20oMjA0OCkKICAgICAgICByZXR1cm4gJ29rIGxlbj0lZCB0eXBlPSVkIGFkZHI9JXMnICUgKGxlbihkYXRhKSwgc3RydWN0LnVucGFjaygnPkgnLCBkYXRhWzoyXSlbMF0sIGFkZHIpCiAgICBleGNlcHQgRXhjZXB0aW9uIGFzIGU6CiAgICAgICAgcmV0dXJuICdlcnIgJXInICUgKGUsKQogICAgZmluYWxseToKICAgICAgICBzLmNsb3NlKCkKCnByaW50KCdzZWxmX3N0dW5fNzg4MicsIHN0dW5fdGVzdCgnMTAuMjAuMzAuMScsIDc4ODIpLCBmbHVzaD1UcnVlKQp0cnk6CiAgICB0ID0gc29ja2V0LmNyZWF0ZV9jb25uZWN0aW9uKCgnMTAuMjAuMzAuMScsIDc4ODEpLCB0aW1lb3V0PTMpCiAgICB0LmNsb3NlKCkKICAgIHByaW50KCdzZWxmX3RjcF83ODgxIG9rJywgZmx1c2g9VHJ1ZSkKZXhjZXB0IEV4Y2VwdGlvbiBhcyBlOgogICAgcHJpbnQoJ3NlbGZfdGNwXzc4ODEgZXJyJywgcmVwcihlKSwgZmx1c2g9VHJ1ZSkKCmR1ciA9IDI3MAplbmQgPSB0aW1lLnRpbWUoKSArIGR1cgpzb2NrID0gc29ja2V0LnNvY2tldChzb2NrZXQuQUZfUEFDS0VULCBzb2NrZXQuU09DS19SQVcsIHNvY2tldC5udG9ocygzKSkKc29jay5zZXR0aW1lb3V0KDEuMCkKc2VlbiA9IHt9CmZpcnN0ID0ge30KcHJpbnQoJ3NuaWZmX3N0YXJ0JywgdGltZS5zdHJmdGltZSgnJUg6JU06JVMnKSwgJ2R1cicsIGR1ciwgZmx1c2g9VHJ1ZSkKd2hpbGUgdGltZS50aW1lKCkgPCBlbmQ6CiAgICB0cnk6CiAgICAgICAgcGt0LCBtZXRhID0gc29jay5yZWN2ZnJvbSg2NTUzNSkKICAgIGV4Y2VwdCBzb2NrZXQudGltZW91dDoKICAgICAgICBjb250aW51ZQogICAgaWYgbGVuKHBrdCkgPCAzNDoKICAgICAgICBjb250aW51ZQogICAgaWYgc3RydWN0LnVucGFjaygnIUgnLCBwa3RbMTI6MTRdKVswXSAhPSAweDA4MDA6CiAgICAgICAgY29udGludWUKICAgIGlwID0gcGt0WzE0Ol0KICAgIGlobCA9IChpcFswXSAmIDB4MGYpICogNAogICAgcHJvdG8gPSBpcFs5XQogICAgc3JjID0gc29ja2V0LmluZXRfbnRvYShpcFsxMjoxNl0pCiAgICBkc3QgPSBzb2NrZXQuaW5ldF9udG9hKGlwWzE2OjIwXSkKICAgIGw0ID0gaXBbaWhsOl0KICAgIGlmIHByb3RvID09IDE3IGFuZCBsZW4obDQpID49IDg6CiAgICAgICAgc3BvcnQsIGRwb3J0ID0gc3RydWN0LnVucGFjaygnIUhIJywgbDRbOjRdKQogICAgICAgIGlmIGRwb3J0IGluICg3ODgxLCA3ODgyKSBvciBzcG9ydCBpbiAoNzg4MSwgNzg4Mik6CiAgICAgICAgICAgIGtleSA9ICgndWRwJywgc3JjLCBzcG9ydCwgZHN0LCBkcG9ydCkKICAgICAgICAgICAgc2VlbltrZXldID0gc2Vlbi5nZXQoa2V5LCAwKSArIDEKICAgICAgICAgICAgaWYga2V5IG5vdCBpbiBmaXJzdDoKICAgICAgICAgICAgICAgIGZpcnN0W2tleV0gPSB0aW1lLnN0cmZ0aW1lKCclSDolTTolUycpCiAgICBlbGlmIHByb3RvID09IDYgYW5kIGxlbihsNCkgPj0gMjA6CiAgICAgICAgc3BvcnQsIGRwb3J0ID0gc3RydWN0LnVucGFjaygnIUhIJywgbDRbOjRdKQogICAgICAgIGZsYWdzID0gbDRbMTNdCiAgICAgICAgaWYgZHBvcnQgaW4gKDc4ODEsIDc4ODIpIG9yIHNwb3J0IGluICg3ODgxLCA3ODgyKToKICAgICAgICAgICAga2V5ID0gKCd0Y3AnLCBzcmMsIHNwb3J0LCBkc3QsIGRwb3J0LCAnZmxhZ3M9MHglMDJ4JyAlIGZsYWdzKQogICAgICAgICAgICBzZWVuW2tleV0gPSBzZWVuLmdldChrZXksIDApICsgMQogICAgICAgICAgICBpZiBrZXkgbm90IGluIGZpcnN0OgogICAgICAgICAgICAgICAgZmlyc3Rba2V5XSA9IHRpbWUuc3RyZnRpbWUoJyVIOiVNOiVTJykKcHJpbnQoJ3NuaWZmX2RvbmUnLCB0aW1lLnN0cmZ0aW1lKCclSDolTTolUycpLCBmbHVzaD1UcnVlKQpmb3IgaywgdiBpbiBzb3J0ZWQoc2Vlbi5pdGVtcygpLCBrZXk9bGFtYmRhIHg6IC14WzFdKVs6MTIwXToKICAgIHByaW50KGssIHYsIGZpcnN0LmdldChrKSwgZmx1c2g9VHJ1ZSkKCg==' | base64 -d > /tmp/sniff.py
+          printf '%s' 'aW1wb3J0IHNvY2tldCwgc3RydWN0LCB0aW1lCgpkZWYgc3R1bl9zZW5kKHNvY2ssIGRzdCwgcGF5bG9hZD1iJ1x4MDBceDAxXHgwMFx4MDBceDIxXHgxMlx4YTRceDQyXHgwMVx4MDJceDAzXHgwNFx4MDVceDA2XHgwN1x4MDhceDA5XHgwYVx4MGJceDBjJyk6CiAgICB0cnk6CiAgICAgICAgc29jay5zZW5kdG8ocGF5bG9hZCwgZHN0KQogICAgZXhjZXB0IEV4Y2VwdGlvbiBhcyBlOgogICAgICAgIHByaW50KCdzZW5kIGVycicsIGUpCgpkZWYgY2xhc3NpZnkoc3R1bik6CiAgICBpZiBsZW4oc3R1bikgPCAyOgogICAgICAgIHJldHVybiAnc2hvcnQnCiAgICB0ID0gc3RydWN0LnVucGFjaygnPkgnLCBzdHVuWzoyXSlbMF0KICAgIHJldHVybiAnc3R1bl90eXBlPTB4JTA0eCcgJSB0Cgpzb2NrID0gc29ja2V0LnNvY2tldChzb2NrZXQuQUZfUEFDS0VULCBzb2NrZXQuU09DS19SQVcsIHNvY2tldC5udG9ocygzKSkKc29jay5zZXR0aW1lb3V0KDEuMCkKc2VlbiA9IHt9CmZpcnN0ID0ge30Kc2FtcGxlcyA9IHt9CnByaW50KCdzbmlmZl9zdGFydCcsIHRpbWUuc3RyZnRpbWUoJyVIOiVNOiVTJyksIGZsdXNoPVRydWUpCmVuZCA9IHRpbWUudGltZSgpICsgMjQwCndoaWxlIHRpbWUudGltZSgpIDwgZW5kOgogICAgdHJ5OgogICAgICAgIHBrdCwgYWRkciA9IHNvY2sucmVjdmZyb20oNjU1MzUpCiAgICBleGNlcHQgc29ja2V0LnRpbWVvdXQ6CiAgICAgICAgY29udGludWUKICAgIGlmbmFtZSA9IGFkZHJbMF0gaWYgaXNpbnN0YW5jZShhZGRyLCB0dXBsZSkgZWxzZSBzdHIoYWRkcikKICAgIGlmIGxlbihwa3QpID49IDE0IGFuZCBwa3RbMTI6MTRdID09IGInXHgwOFx4MDAnIGFuZCAocGt0WzE0XSA+PiA0KSA9PSA0OgogICAgICAgIGlwID0gcGt0WzE0Ol0KICAgIGVsaWYgbGVuKHBrdCkgPj0gMjAgYW5kIChwa3RbMF0gPj4gNCkgPT0gNDoKICAgICAgICBpcCA9IHBrdAogICAgZWxzZToKICAgICAgICBjb250aW51ZQogICAgaWhsID0gKGlwWzBdICYgMHgwZikgKiA0CiAgICBwcm90byA9IGlwWzldCiAgICBzcmMgPSBzb2NrZXQuaW5ldF9udG9hKGlwWzEyOjE2XSkKICAgIGRzdCA9IHNvY2tldC5pbmV0X250b2EoaXBbMTY6MjBdKQogICAgaWYgbGVuKGlwKSA8IGlobCArIDg6CiAgICAgICAgY29udGludWUKICAgIGw0ID0gaXBbaWhsOl0KICAgIGlmIHByb3RvID09IDE3OgogICAgICAgIHNwb3J0LCBkcG9ydCA9IHN0cnVjdC51bnBhY2soJyFISCcsIGw0Wzo0XSkKICAgICAgICBpZiBzcG9ydCBpbiAoNzg4MSwgNzg4Mikgb3IgZHBvcnQgaW4gKDc4ODEsIDc4ODIpOgogICAgICAgICAgICBkID0gJ0lOJyBpZiBkcG9ydCBpbiAoNzg4MSwgNzg4MikgZWxzZSAnT1VUJwogICAgICAgICAgICBrZXkgPSAoJ3VkcCcsIGlmbmFtZSwgZCwgc3JjLCBzcG9ydCwgZHN0LCBkcG9ydCkKICAgICAgICAgICAgc2VlbltrZXldID0gc2Vlbi5nZXQoa2V5LCAwKSArIDEKICAgICAgICAgICAgaWYga2V5IG5vdCBpbiBmaXJzdDoKICAgICAgICAgICAgICAgIGZpcnN0W2tleV0gPSB0aW1lLnN0cmZ0aW1lKCclSDolTTolUycpCiAgICAgICAgICAgICAgICBzYW1wbGVzW2tleV0gPSBsNFs4OjQwXS5oZXgoKQogICAgZWxpZiBwcm90byA9PSA2OgogICAgICAgIHNwb3J0LCBkcG9ydCA9IHN0cnVjdC51bnBhY2soJyFISCcsIGw0Wzo0XSkKICAgICAgICBmbGFncyA9IGw0WzEzXQogICAgICAgIGlmIHNwb3J0IGluICg3ODgxLCA3ODgyKSBvciBkcG9ydCBpbiAoNzg4MSwgNzg4Mik6CiAgICAgICAgICAgIGQgPSAnSU4nIGlmIGRwb3J0IGluICg3ODgxLCA3ODgyKSBlbHNlICdPVVQnCiAgICAgICAgICAgIGtleSA9ICgndGNwJywgaWZuYW1lLCBkLCBzcmMsIHNwb3J0LCBkc3QsIGRwb3J0LCAnZj0lMDJ4JyAlIGZsYWdzKQogICAgICAgICAgICBzZWVuW2tleV0gPSBzZWVuLmdldChrZXksIDApICsgMQogICAgICAgICAgICBpZiBrZXkgbm90IGluIGZpcnN0OgogICAgICAgICAgICAgICAgZmlyc3Rba2V5XSA9IHRpbWUuc3RyZnRpbWUoJyVIOiVNOiVTJykKcHJpbnQoJ3NuaWZmX2RvbmUnLCB0aW1lLnN0cmZ0aW1lKCclSDolTTolUycpLCBmbHVzaD1UcnVlKQpmb3IgaywgdiBpbiBzb3J0ZWQoc2Vlbi5pdGVtcygpLCBrZXk9bGFtYmRhIHg6IC14WzFdKVs6MTUwXToKICAgIHByaW50KGssIHYsIGZpcnN0LmdldChrKSwgc2FtcGxlcy5nZXQoaywgJycpLCBmbHVzaD1UcnVlKQo=' | base64 -d > /tmp/sniff.py
           ls -la /tmp/sniff.py
           if [ -n "$IMG" ]; then
-            docker run --rm --privileged --net=host -v /tmp/sniff.py:/sniff.py:ro "$IMG" python3 /sniff.py 2>&1 | tail -200
+            docker run --rm --privileged --net=host -v /tmp/sniff.py:/sniff.py:ro "$IMG" python3 /sniff.py 2>&1 | tail -220
           else
             echo "no python image found"
             docker images --format '{{.Repository}}:{{.Tag}}' 2>&1 | head -30
-          fi
-          echo "--- wglink"
-          if [ -n "$IMG" ]; then
-            docker run --rm --privileged --pid=host --net=host -v /:/host "$IMG" chroot /host sh -c 'ip link show wg0 2>&1 | head -4; echo --- wg; wg show 2>&1 | head -30; echo --- neigh; ip neigh 2>&1 | head -20'
           fi
           echo "=== SNIFF end"
