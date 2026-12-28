@@ -23,6 +23,9 @@ data:
     rtc:
       tcp_port: 7881
       udp_port: 7882
+      ips:
+        includes:
+          - "10.20.30.1/32"
       use_external_ip: false
     room:
       auto_create: true
@@ -96,6 +99,7 @@ spec:
       annotations:
         # Caddyfile 分流规则变更时更新此值以触发 Pod 重建（Caddy 只在启动时读取 Caddyfile）
         checksum/caddy-config: "split-rtc-v2-pae"
+        checksum/livekit-config: "rtc-ips-10-20-30-1"
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
