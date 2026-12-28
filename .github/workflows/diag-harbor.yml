@@ -169,3 +169,25 @@ jobs:
           except Exception as e:
               print('token parse failed', repr(e))
           PYEOF
+      - name: Windows harbor location probe
+        run: |
+          set +e
+          echo "=== WINPROBE start"
+          PS=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
+          ls -la "$PS" 2>&1
+          "$PS" -NoProfile -Command "Get-NetTCPConnection -LocalPort 30003 -ErrorAction SilentlyContinue | Select-Object LocalAddress,LocalPort,OwningProcess | Format-Table -AutoSize" 2>&1 | head -20
+          "$PS" -NoProfile -Command "Get-Process | Where-Object {$_.ProcessName -match 'harbor|registry|docker|com.docker'} | Select-Object Id,ProcessName,Path | Format-Table -AutoSize" 2>&1 | head -40
+          "$PS" -NoProfile -Command "Get-PSDrive -PSProvider FileSystem | Select-Object Name,@{n='UsedGB';e={[math]::Round($_.Used/1GB,1)}},@{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize" 2>&1 | head -20
+          "$PS" -NoProfile -Command "Get-ChildItem -Path C:\,D:\,E:\ -Directory -ErrorAction SilentlyContinue | Select-Object FullName | Format-Table -HideTableHeaders" 2>&1 | head -60
+          echo "=== WINPROBE end"
+      - name: Harbor gc permission probe
+        run: |
+          set +e
+          echo "=== GCPROBE start"
+          CFG="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
+          AUTH=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['auths']['10.20.30.1:30003']['auth'])" "$CFG")
+          curl -sS -m 10 --noproxy '*' -u "$(echo "$AUTH" | base64 -d)" -o /dev/null -w 'systeminfo HTTP %{http_code}\n' http://10.20.30.1:30003/api/v2.0/systeminfo
+          curl -sS -m 10 --noproxy '*' -u "$(echo "$AUTH" | base64 -d)" -w '\nGCGET HTTP %{http_code}\n' http://10.20.30.1:30003/api/v2.0/system/gc/schedule
+          curl -sS -m 10 --noproxy '*' -u "$(echo "$AUTH" | base64 -d)" -o /dev/null -w 'quotas HTTP %{http_code}\n' "http://10.20.30.1:30003/api/v2.0/quotas?reference=project&reference_id=1"
+          curl -sS -m 10 --noproxy '*' -u "$(echo "$AUTH" | base64 -d)" -o /dev/null -w 'replication HTTP %{http_code}\n' "http://10.20.30.1:30003/api/v2.0/replication/policies"
+          echo "=== GCPROBE end"
