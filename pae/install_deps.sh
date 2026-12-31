@@ -52,6 +52,12 @@ while IFS= read -r line || [ -n "$line" ]; do
   fi
 done < "$REQ_FILE"
 
+echo "=== 安装火山方舟语音插件 livekit-plugins-volcengine（提供 volcengine.STT/TTS/LLM）"
+if ! pip install "livekit-plugins-volcengine==1.9.5.post1"; then
+  echo "WARN: pip install 失败: livekit-plugins-volcengine==1.9.5.post1"
+  printf '%s\n' "livekit-plugins-volcengine==1.9.5.post1" >> "$REPORT"
+fi
+
 if [ "$TOOLS_INSTALLED" = "1" ]; then
   echo "=== 卸载 build-essential 以减小镜像体积"
   apt-get purge -y --auto-remove build-essential >/dev/null 2>&1 || true
@@ -68,7 +74,7 @@ fi
 echo "=== 校验关键模块可导入"
 python3 - <<'PY'
 import importlib
-for mod in ("yaml", "dotenv", "json", "http.server", "livekit.agents", "torch"):
+for mod in ("yaml", "dotenv", "json", "http.server", "livekit.agents", "livekit.plugins.volcengine", "torch"):
     try:
         importlib.import_module(mod)
         print("ok:", mod)

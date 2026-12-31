@@ -16,11 +16,13 @@ WORKDIR /app
 # 构建上下文 .pae-src 是上游仓库在固定 commit 上的源码（含 pae/ 控制台文件，不含 .git）
 COPY . /app/repo
 
-# 所有示例的对话 LLM 统一换成 DeepSeek（deepseek-flash）：
-# openai.LLM / openai.LLM.with_xxx / inference.LLM / google.LLM / ChatOpenAI
-#   -> openai.LLM.with_deepseek(model="deepseek-flash")（ChatOpenAI 走 DeepSeek 的 OpenAI 兼容端点）
-# DeepSeek key 由环境变量 DEEPSEEK_API_KEY 提供（Secret livekit-pae-keys，可选注入）。
-RUN python3 /app/repo/pae/patch_deepseek.py /app/repo
+# 所有示例的 LLM / STT / TTS 统一换成火山方舟（livekit-plugins-volcengine）：
+#   openai.LLM / openai.LLM.with_xxx / inference.LLM / google.LLM / ChatOpenAI
+#       -> volcengine.LLM(model="doubao-seed-2-0-lite-260215")
+#   deepgram.STT / inference.STT / gladia.STT / speechmatics.STT -> volcengine.STT()
+#   cartesia.TTS / elevenlabs.TTS / inworld.TTS / openai.TTS / rime.TTS / playai.TTS / inference.TTS -> volcengine.TTS()
+# 凭据经环境变量提供：VOLCENGINE_LLM_API_KEY、VOLCENGINE_STT_APP_ID + VOLCENGINE_STT_ACCESS_TOKEN、VOLCENGINE_TTS_API_KEY
+RUN python3 /app/repo/pae/patch_volcengine.py /app/repo
 
 # 依赖安装：pae/install_deps.sh 逐条安装 requirements.txt，单条失败只记录不中断。
 # 旧写法一次性 `pip install -r` 在 annoy（只有源码包，需要 g++）编译失败时整条退出，

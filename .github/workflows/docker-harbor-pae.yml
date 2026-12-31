@@ -7,7 +7,7 @@ on:
       - pae/Dockerfile
       - pae/console.py
       - pae/install_deps.sh
-      - pae/patch_deepseek.py
+      - pae/patch_volcengine.py
       - .github/workflows/docker-harbor-pae.yml
   workflow_dispatch:
 
@@ -109,7 +109,7 @@ jobs:
           COUNT="$(docker exec "$NAME" python3 -c "import json,urllib.request; print(len(json.load(urllib.request.urlopen('http://127.0.0.1:8080/pae/api/examples', timeout=10))))")"
           echo "examples in catalog: $COUNT"
           [ "$COUNT" -gt 20 ]
-          docker exec "$NAME" python3 -c "import json,urllib.request; ps=[x['path'] for x in json.load(urllib.request.urlopen('http://127.0.0.1:8080/pae/api/examples', timeout=10))]; assert any(p.startswith('docs/examples/') for p in ps); assert any(p.startswith('complex-agents/') for p in ps); print('smoke ok'); import importlib; importlib.import_module('dotenv'); importlib.import_module('yaml'); print('deps ok'); import pathlib; root=pathlib.Path('/app/repo'); txt=''.join(p.read_text(errors='ignore') for p in root.rglob('*.py') if 'pae' not in p.relative_to(root).parts); n=txt.count('with_deepseek'); print('deepseek sites:', n); assert n > 50; assert 'openai.LLM(model=' not in txt; assert 'inference.LLM(' not in txt; print('deepseek patch ok')"
+          docker exec "$NAME" python3 -c "import json,urllib.request; ps=[x['path'] for x in json.load(urllib.request.urlopen('http://127.0.0.1:8080/pae/api/examples', timeout=10))]; assert any(p.startswith('docs/examples/') for p in ps); assert any(p.startswith('complex-agents/') for p in ps); print('smoke ok'); import importlib; importlib.import_module('dotenv'); importlib.import_module('yaml'); print('deps ok'); import pathlib; root=pathlib.Path('/app/repo'); txt=''.join(p.read_text(errors='ignore') for p in root.rglob('*.py') if 'pae' not in p.relative_to(root).parts); import importlib; importlib.import_module('livekit.plugins.volcengine'); print('volcengine plugin ok') ; n=txt.count('volcengine.LLM('); s=txt.count('volcengine.STT('); t=txt.count('volcengine.TTS('); print('volcengine sites:', n, s, t); assert n > 50 and s > 50 and t > 50; assert 'openai.LLM(' not in txt and 'inference.LLM(' not in txt and 'deepgram.STT(' not in txt and 'cartesia.TTS(' not in txt; print('volcengine patch ok')"
           docker rm -f "$NAME" >/dev/null 2>&1 || true
           docker tag "$IMAGE_SHA" "$IMAGE:$TIME_TAG"
           docker tag "$IMAGE_SHA" "$IMAGE:latest"
