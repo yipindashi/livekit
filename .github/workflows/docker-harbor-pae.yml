@@ -29,11 +29,11 @@ jobs:
     runs-on: [self-hosted]
     timeout-minutes: 240
     steps:
-      # runner 现为 Windows（Window-Local）：所有步骤统一用 pwsh，
-      # 不依赖 bash（Windows 上 `shell: bash` 会落到 WSL 的 bash.EXE 并启动失败）。
+      # runner 现为 Windows（Window-Local）：所有步骤统一用 Windows PowerShell 5.1（shell: powershell），
+      # 该 runner 未装 pwsh（报 pwsh: command not found），也不要用 bash（会落到 WSL 的 bash.EXE）。
       # 先把 autocrlf 关掉，保证 checkout / clone 出的 Dockerfile、install_deps.sh 是 LF。
       - name: Configure git line endings
-        shell: pwsh
+        shell: powershell
         run: |
           git config --global core.autocrlf false
           git config --global core.eol lf
@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
 
       - name: Fetch PAE source
-        shell: pwsh
+        shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $ok = $false
@@ -69,7 +69,7 @@ jobs:
           Get-ChildItem '.pae-src/pae' | Select-Object Name, Length | Format-Table -AutoSize
 
       - name: Login to Harbor
-        shell: pwsh
+        shell: powershell
         env:
           REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
@@ -89,7 +89,7 @@ jobs:
           if (-not $pulled) { throw 'failed to pull base image 10.20.30.1:30003/library/python:3.11-slim' }
 
       - name: Build image
-        shell: pwsh
+        shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $shaTag = $env:GITHUB_SHA.Substring(0, 12)
@@ -97,12 +97,12 @@ jobs:
           $imageSha = "$($env:IMAGE):$shaTag"
           docker build --progress=plain -f pae/Dockerfile -t $imageSha .pae-src
           if ($LASTEXITCODE -ne 0) { throw 'docker build failed' }
-          "IMAGE_SHA=$imageSha" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "TIME_TAG=$timeTag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Add-Content -Path $env:GITHUB_ENV -Value "IMAGE_SHA=$imageSha" -Encoding ascii
+          Add-Content -Path $env:GITHUB_ENV -Value "TIME_TAG=$timeTag" -Encoding ascii
           Remove-Item -Recurse -Force '.pae-src'
 
       - name: Smoke test image
-        shell: pwsh
+        shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $name = "livekit-pae-smoke-$($env:GITHUB_SHA.Substring(0, 12))"
@@ -143,7 +143,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'docker tag latest failed' }
 
       - name: Push to Harbor
-        shell: pwsh
+        shell: powershell
         env:
           REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
