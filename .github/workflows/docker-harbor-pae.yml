@@ -8,7 +8,6 @@ on:
       - pae/console.py
       - pae/install_deps.sh
       - pae/patch_volcengine.py
-      - pae/smoke_test.py
       - .github/workflows/docker-harbor-pae.yml
   workflow_dispatch:
 
@@ -29,150 +28,116 @@ jobs:
     runs-on: [self-hosted]
     timeout-minutes: 240
     steps:
-      # runner 现为 Windows（Window-Local）：所有步骤统一用 Windows PowerShell 5.1（shell: powershell），
-      # 该 runner 未装 pwsh（报 pwsh: command not found），也不要用 bash（会落到 WSL 的 bash.EXE）。
-      # 先把 autocrlf 关掉，保证 checkout / clone 出的 Dockerfile、install_deps.sh 是 LF。
-      - name: Configure git line endings
-        shell: powershell
-        run: |
-          git config --global core.autocrlf false
-          git config --global core.eol lf
-
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
       - name: Fetch PAE source
-        shell: powershell
+        shell: bash
         run: |
-          # 不依赖 git（Windows runner 上 git fetch 会挂起）：直接下载该 commit 的源码 zip。
-          $ErrorActionPreference = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          $url = "https://github.com/livekit-examples/python-agents-examples/archive/$env:PAE_COMMIT.zip"
-          $zip = Join-Path $env:RUNNER_TEMP 'pae-src.zip'
-          $ok = $false
-          for ($i = 1; $i -le 5; $i++) {
-            try {
-              Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -TimeoutSec 180
-              $ok = $true
+          set -e
+          ok=0
+          for i in 1 2 3 4 5; do
+            rm -rf .pae-src
+            if git init -q .pae-src \
+              && git -C .pae-src remote add origin "$PAE_REPO" \
+              && git -C .pae-src fetch --depth 1 origin "$PAE_COMMIT" \
+              && git -C .pae-src checkout -q FETCH_HEAD; then
+              ok=1
               break
-            } catch {
-              Write-Host "pae source download failed (attempt $i): $_"
-              Start-Sleep -Seconds 5
-            }
-          }
-          if (-not $ok) { throw 'failed to download PAE source archive' }
-          if (Test-Path '.pae-src-extract') { Remove-Item -Recurse -Force '.pae-src-extract' }
-          if (Test-Path '.pae-src') { Remove-Item -Recurse -Force '.pae-src' }
-          Expand-Archive -Path $zip -DestinationPath '.pae-src-extract' -Force
-          $top = Get-ChildItem '.pae-src-extract' -Directory | Select-Object -First 1
-          if (-not $top) { throw 'extracted PAE source has no top-level directory' }
-          Move-Item -Path $top.FullName -Destination '.pae-src'
-          Remove-Item -Recurse -Force '.pae-src-extract'
-          Write-Host "PAE source extracted: $((Get-ChildItem '.pae-src' | Measure-Object).Count) top-level entries"
+            fi
+            echo "pae source fetch failed (attempt $i), retrying..."
+            sleep 5
+          done
+          if [ "$ok" != "1" ]; then
+            echo "failed to fetch pae source after retries"
+            exit 1
+          fi
+          git -C .pae-src rev-parse HEAD
           # 把控制台文件并入构建上下文（上游仓库没有 pae/ 目录）
-          Copy-Item -Path 'pae' -Destination '.pae-src' -Recurse -Force
-          Get-ChildItem '.pae-src/pae' | Select-Object Name, Length | Format-Table -AutoSize
+          cp -r pae .pae-src/pae
+          ls -la .pae-src/pae
 
       - name: Login to Harbor
-        shell: powershell
         env:
           REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:REGISTRY_USERNAME -and $env:REGISTRY_PASSWORD) {
-            $env:REGISTRY_PASSWORD | docker login 10.20.30.1:30003 -u $env:REGISTRY_USERNAME --password-stdin
-            if ($LASTEXITCODE -ne 0) { throw 'docker login failed' }
-          }
-          $pulled = $false
-          for ($i = 1; $i -le 4; $i++) {
-            docker pull 10.20.30.1:30003/library/python:3.11-slim
-            if ($LASTEXITCODE -eq 0) { $pulled = $true; break }
-            Write-Host "WARN: base image pull failed (attempt $i), retrying in 10s"
-            Start-Sleep -Seconds 10
-          }
-          if (-not $pulled) { throw 'failed to pull base image 10.20.30.1:30003/library/python:3.11-slim' }
+          set -e
+          if [ -n "${REGISTRY_USERNAME:-}" ] && [ -n "${REGISTRY_PASSWORD:-}" ]; then
+            echo "$REGISTRY_PASSWORD" | docker login 10.20.30.1:30003 -u "$REGISTRY_USERNAME" --password-stdin
+          fi
+          docker pull 10.20.30.1:30003/library/python:3.11-slim
 
       - name: Build image
-        shell: powershell
         run: |
-          $ErrorActionPreference = 'Stop'
-          $shaTag = $env:GITHUB_SHA.Substring(0, 12)
-          $timeTag = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmm')
-          $imageSha = "$($env:IMAGE):$shaTag"
-          docker build --progress=plain -f pae/Dockerfile -t $imageSha .pae-src
-          if ($LASTEXITCODE -ne 0) { throw 'docker build failed' }
-          Add-Content -Path $env:GITHUB_ENV -Value "IMAGE_SHA=$imageSha" -Encoding ascii
-          Add-Content -Path $env:GITHUB_ENV -Value "TIME_TAG=$timeTag" -Encoding ascii
-          Remove-Item -Recurse -Force '.pae-src' -ErrorAction SilentlyContinue
+          set -e
+          SHA_TAG="${GITHUB_SHA::12}"
+          TIME_TAG="$(date -u +%Y%m%d-%H%M)"
+          IMAGE_SHA="$IMAGE:$SHA_TAG"
+          docker build --progress=plain -f pae/Dockerfile -t "$IMAGE_SHA" .pae-src
+          echo "IMAGE_SHA=$IMAGE_SHA" >> "$GITHUB_ENV"
+          echo "TIME_TAG=$TIME_TAG" >> "$GITHUB_ENV"
+          rm -rf .pae-src
 
       - name: Smoke test image
-        shell: powershell
         run: |
-          # PS 5.1 下 native 命令的 stderr 在 EAP=Stop 时可能变成终止错误，这里统一用 Continue + 显式检查 $LASTEXITCODE。
-          $ErrorActionPreference = 'Continue'
-          $name = "livekit-pae-smoke-$($env:GITHUB_SHA.Substring(0, 12))"
-          docker rm -f $name | Out-Null
-          docker run -d --name $name `
-            -e LIVEKIT_URL=ws://127.0.0.1:7880 `
-            -e LIVEKIT_API_KEY=devkey `
-            -e LIVEKIT_API_SECRET=devsecret0123456789abcdef0123456789abcdef `
-            $env:IMAGE_SHA | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw 'docker run failed' }
-          $ok = $false
-          for ($i = 1; $i -le 60; $i++) {
-            docker exec $name python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/pae/healthz', timeout=2)" | Out-Null
-            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
-            Start-Sleep -Seconds 1
-          }
-          if (-not $ok) {
-            docker logs $name
-            docker rm -f $name | Out-Null
-            Write-Host 'pae console health check failed'
+          set -e
+          NAME="livekit-pae-smoke-${GITHUB_SHA::12}"
+          docker rm -f "$NAME" >/dev/null 2>&1 || true
+          docker run -d --name "$NAME" \
+            -e LIVEKIT_URL=ws://127.0.0.1:7880 \
+            -e LIVEKIT_API_KEY=devkey \
+            -e LIVEKIT_API_SECRET=devsecret0123456789abcdef0123456789abcdef \
+            "$IMAGE_SHA" >/dev/null
+          ok=0
+          for i in $(seq 1 60); do
+            if docker exec "$NAME" python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/pae/healthz', timeout=2)" 2>/dev/null; then
+              ok=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ok" != "1" ]; then
+            docker logs "$NAME" || true
+            docker rm -f "$NAME" >/dev/null 2>&1 || true
+            echo "pae console health check failed"
             exit 1
-          }
-          docker cp pae/smoke_test.py "${name}:/tmp/smoke_test.py"
-          if ($LASTEXITCODE -ne 0) {
-            docker rm -f $name | Out-Null
-            throw 'docker cp pae/smoke_test.py failed'
-          }
-          docker exec $name python3 /tmp/smoke_test.py
-          $smokeExit = $LASTEXITCODE
-          docker rm -f $name | Out-Null
-          if ($smokeExit -ne 0) {
-            Write-Host 'smoke test failed'
-            exit $smokeExit
-          }
-          docker tag $env:IMAGE_SHA "$($env:IMAGE):$($env:TIME_TAG)"
-          if ($LASTEXITCODE -ne 0) { throw 'docker tag time tag failed' }
-          docker tag $env:IMAGE_SHA "$($env:IMAGE):latest"
-          if ($LASTEXITCODE -ne 0) { throw 'docker tag latest failed' }
+          fi
+          PAGE_OK="$(docker exec "$NAME" python3 -c "import urllib.request; print('LiveKit Agents' in urllib.request.urlopen('http://127.0.0.1:8080/pae/', timeout=5).read().decode('utf-8','ignore'))")"
+          echo "page ok: $PAGE_OK"
+          [ "$PAGE_OK" = "True" ]
+          COUNT="$(docker exec "$NAME" python3 -c "import json,urllib.request; print(len(json.load(urllib.request.urlopen('http://127.0.0.1:8080/pae/api/examples', timeout=10))))")"
+          echo "examples in catalog: $COUNT"
+          [ "$COUNT" -gt 20 ]
+          docker exec "$NAME" python3 -c "import json,urllib.request; ps=[x['path'] for x in json.load(urllib.request.urlopen('http://127.0.0.1:8080/pae/api/examples', timeout=10))]; assert any(p.startswith('docs/examples/') for p in ps); assert any(p.startswith('complex-agents/') for p in ps); print('smoke ok'); import importlib; importlib.import_module('dotenv'); importlib.import_module('yaml'); print('deps ok'); import pathlib; root=pathlib.Path('/app/repo'); txt=''.join(p.read_text(errors='ignore') for p in root.rglob('*.py') if 'pae' not in p.relative_to(root).parts); import importlib; importlib.import_module('livekit.plugins.volcengine'); print('volcengine plugin ok') ; n=txt.count('volcengine.LLM('); s=txt.count('volcengine.STT('); t=txt.count('volcengine.TTS('); print('volcengine sites:', n, s, t); assert n > 50 and s > 50 and t > 50; r1=txt.count('volcengine.SeedDuplex('); r2=txt.count('volcengine.SeedRealtime('); print('volcengine realtime sites:', r1, r2); assert r1 >= 4 and r2 >= 1; assert 'RealtimeModel(' not in txt; assert 'openai.LLM(' not in txt and 'inference.LLM(' not in txt and 'deepgram.STT(' not in txt and 'cartesia.TTS(' not in txt; print('volcengine patch ok')"
+          docker rm -f "$NAME" >/dev/null 2>&1 || true
+          docker tag "$IMAGE_SHA" "$IMAGE:$TIME_TAG"
+          docker tag "$IMAGE_SHA" "$IMAGE:latest"
 
       - name: Push to Harbor
-        shell: powershell
         env:
           REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:REGISTRY_USERNAME -and $env:REGISTRY_PASSWORD) {
-            $env:REGISTRY_PASSWORD | docker login 10.20.30.1:30003 -u $env:REGISTRY_USERNAME --password-stdin
-            if ($LASTEXITCODE -ne 0) { throw 'docker login failed' }
+          set -e
+          if [ -n "${REGISTRY_USERNAME:-}" ] && [ -n "${REGISTRY_PASSWORD:-}" ]; then
+            echo "$REGISTRY_PASSWORD" | docker login 10.20.30.1:30003 -u "$REGISTRY_USERNAME" --password-stdin
+          fi
+          push_retry() {
+            local ref="$1"
+            local i
+            for i in 1 2 3 4; do
+              if docker push "$ref"; then
+                echo "pushed $ref (attempt $i)"
+                return 0
+              fi
+              echo "WARN: docker push $ref failed (attempt $i), retrying in 10s"
+              sleep 10
+            done
+            echo "ERROR: docker push $ref failed after 4 attempts"
+            return 1
           }
-          function Push-Retry {
-            param([string]$Ref)
-            for ($i = 1; $i -le 4; $i++) {
-              docker push $Ref
-              if ($LASTEXITCODE -eq 0) {
-                Write-Host "pushed $Ref (attempt $i)"
-                return
-              }
-              Write-Host "WARN: docker push $Ref failed (attempt $i), retrying in 10s"
-              Start-Sleep -Seconds 10
-            }
-            throw "ERROR: docker push $Ref failed after 4 attempts"
-          }
-          Push-Retry $env:IMAGE_SHA
-          Push-Retry "$($env:IMAGE):$($env:TIME_TAG)"
-          Push-Retry "$($env:IMAGE):latest"
+          push_retry "$IMAGE_SHA"
+          push_retry "$IMAGE:$TIME_TAG"
+          push_retry "$IMAGE:latest"
