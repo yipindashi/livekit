@@ -16,6 +16,12 @@ WORKDIR /app
 # 构建上下文 .pae-src 是上游仓库在固定 commit 上的源码（含 pae/ 控制台文件，不含 .git）
 COPY . /app/repo
 
+# 所有示例的对话 LLM 统一换成 DeepSeek（deepseek-flash）：
+# openai.LLM / openai.LLM.with_xxx / inference.LLM / google.LLM / ChatOpenAI
+#   -> openai.LLM.with_deepseek(model="deepseek-flash")（ChatOpenAI 走 DeepSeek 的 OpenAI 兼容端点）
+# DeepSeek key 由环境变量 DEEPSEEK_API_KEY 提供（Secret livekit-pae-keys，可选注入）。
+RUN python3 /app/repo/pae/patch_deepseek.py /app/repo
+
 # 依赖安装：pae/install_deps.sh 逐条安装 requirements.txt，单条失败只记录不中断。
 # 旧写法一次性 `pip install -r` 在 annoy（只有源码包，需要 g++）编译失败时整条退出，
 # 导致 python-dotenv 等所有依赖都没装上。
