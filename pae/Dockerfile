@@ -21,7 +21,11 @@ COPY . /app/repo
 #       -> volcengine.LLM(model="doubao-seed-2-0-lite-260215")
 #   deepgram.STT / inference.STT / gladia.STT / speechmatics.STT -> volcengine.STT()
 #   cartesia.TTS / elevenlabs.TTS / inworld.TTS / openai.TTS / rime.TTS / playai.TTS / inference.TTS -> volcengine.TTS()
-# 凭据经环境变量提供：VOLCENGINE_LLM_API_KEY、VOLCENGINE_STT_APP_ID + VOLCENGINE_STT_ACCESS_TOKEN、VOLCENGINE_TTS_API_KEY
+# 实时语音模型（端到端）：
+#   openai.realtime.RealtimeModel / aws.realtime.RealtimeModel -> volcengine.SeedDuplex()   （豆包端到端实时语音 3.0）
+#   google.beta.realtime.RealtimeModel                         -> volcengine.SeedRealtime()  （豆包端到端实时音视频 1.0，含视频输入）
+# 凭据经环境变量提供：VOLCENGINE_LLM_API_KEY、VOLCENGINE_STT_APP_ID + VOLCENGINE_STT_ACCESS_TOKEN、VOLCENGINE_TTS_API_KEY、
+#   VOLCENGINE_REALTIME_API_KEY（SeedDuplex / SeedRealtime）
 RUN python3 /app/repo/pae/patch_volcengine.py /app/repo
 
 # 依赖安装：pae/install_deps.sh 逐条安装 requirements.txt，单条失败只记录不中断。

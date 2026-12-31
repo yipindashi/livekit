@@ -15,7 +15,14 @@
 provider、extra_kwargs 等）丢弃。凭据经环境变量提供：
   VOLCENGINE_LLM_API_KEY / VOLCENGINE_STT_APP_ID + VOLCENGINE_STT_ACCESS_TOKEN /
   VOLCENGINE_TTS_API_KEY
-不改 RealtimeModel（端到端语音）。
+  Realtime（端到端）:
+        openai.realtime.RealtimeModel(...) / aws.realtime.RealtimeModel(...)
+            -> volcengine.SeedDuplex()   （豆包端到端实时语音模型 3.0，模型编号 1.2.6.1）
+        google.beta.realtime.RealtimeModel(...)
+            -> volcengine.SeedRealtime()  （豆包端到端实时音视频模型 1.0，支持摄像头画面输入）
+  凭据：SeedDuplex/SeedRealtime 都用 VOLCENGINE_REALTIME_API_KEY（或旧版
+  VOLCENGINE_REALTIME_APP_ID + VOLCENGINE_REALTIME_ACCESS_TOKEN）。
+
 用法：python3 patch_volcengine.py /app/repo
 """
 
@@ -50,6 +57,13 @@ TTS_PATTERNS = [
     re.compile(r"\binference\.TTS\s*\("),
 ]
 CHATOPENAI = re.compile(r"\bChatOpenAI\s*\(")
+REALTIME_DUPLEX_PATTERNS = [
+    re.compile(r"\bopenai\.realtime\.RealtimeModel\s*\("),
+    re.compile(r"\baws\.realtime\.RealtimeModel\s*\("),
+]
+REALTIME_VISION_PATTERNS = [
+    re.compile(r"\bgoogle\.beta\.realtime\.RealtimeModel\s*\("),
+]
 
 
 def scan_call(text: str, i: int) -> int:
@@ -191,7 +205,7 @@ def insert_line(src: str, line: str) -> str:
 
 def patch_source(src: str) -> tuple[str, dict[str, int]]:
     edits: list[tuple[int, int, str]] = []
-    counts = {"llm": 0, "stt": 0, "tts": 0}
+    counts = {"llm": 0, "stt": 0, "tts": 0, "realtime": 0}
     for pat in LLM_PATTERNS:
         for m in pat.finditer(src):
             close_idx = scan_call(src, m.end() - 1)
@@ -227,6 +241,20 @@ def patch_source(src: str) -> tuple[str, dict[str, int]]:
         )
         edits.append((m.start(), close_idx + 1, repl))
         counts["llm"] += 1
+    for pat in REALTIME_DUPLEX_PATTERNS:
+        for m in pat.finditer(src):
+            close_idx = scan_call(src, m.end() - 1)
+            if close_idx < 0:
+                continue
+            edits.append((m.start(), close_idx + 1, "volcengine.SeedDuplex()"))
+            counts["realtime"] += 1
+    for pat in REALTIME_VISION_PATTERNS:
+        for m in pat.finditer(src):
+            close_idx = scan_call(src, m.end() - 1)
+            if close_idx < 0:
+                continue
+            edits.append((m.start(), close_idx + 1, "volcengine.SeedRealtime()"))
+            counts["realtime"] += 1
     if not edits:
         return src, counts
     edits.sort(key=lambda e: e[0])
@@ -250,7 +278,7 @@ def patch_source(src: str) -> tuple[str, dict[str, int]]:
 def main() -> int:
     root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/app/repo")
     changed = 0
-    total = {"llm": 0, "stt": 0, "tts": 0}
+    total = {"llm": 0, "stt": 0, "tts": 0, "realtime": 0}
     for path in sorted(root.rglob("*.py")):
         rel = path.relative_to(root)
         if rel.parts and rel.parts[0] == "pae":
@@ -268,7 +296,7 @@ def main() -> int:
             for k in total:
                 total[k] += counts[k]
     print(
-        f"patch_volcengine: llm={total['llm']} stt={total['stt']} tts={total['tts']} "
+        f"patch_volcengine: llm={total['llm']} stt={total['stt']} tts={total['tts']} realtime={total['realtime']} "
         f"in {changed} files -> volcengine (ark {ARK_MODEL})"
     )
     return 0
