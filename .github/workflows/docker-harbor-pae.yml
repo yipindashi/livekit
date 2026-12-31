@@ -33,6 +33,7 @@ jobs:
           persist-credentials: false
 
       - name: Fetch PAE source
+        shell: bash
         run: |
           set -e
           ok=0
