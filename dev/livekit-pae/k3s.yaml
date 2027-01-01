@@ -1,7 +1,11 @@
 # LiveKit Agents 示例（python-agents-examples）统一控制台 k3s 清单
 # 用法：ArgoCD 应用 livekit-pae 指向本文件（directory.include: k3s.yaml）
 # 镜像来自 Harbor：10.20.30.1:30003/library/livekit-pae:latest（统一镜像：全部示例源码 + 按需启动控制台）
-# 依赖外部 Secret：livekit-secret（键 LIVEKIT_API_KEY / LIVEKIT_API_SECRET，复用 livekit 的 Secret）
+# 依赖外部 Secret：
+#   livekit-secret      （键 LIVEKIT_API_KEY / LIVEKIT_API_SECRET，复用 livekit 的 Secret）
+#   livekit-pae-keys    （火山引擎凭据：VOLCENGINE_LLM_API_KEY、VOLCENGINE_STT_APP_ID、
+#                        VOLCENGINE_STT_ACCESS_TOKEN、VOLCENGINE_TTS_API_KEY、VOLCENGINE_REALTIME_API_KEY，
+#                        经 envFrom 整体注入，值不入 git，由集群侧手工创建）
 # 入口：由 livekit Pod 内的 Caddy 在 7443 提供 HTTPS，/pae 与 /pae/* 转发到本服务 8080
 # 访问：https://<节点IP>:7443/pae（控制台）/ https://<节点IP>:7443/（LiveKit Meet）
 ---
@@ -33,6 +37,9 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+          envFrom:
+            - secretRef:
+                name: livekit-pae-keys
           env:
             - name: NODE_IP
               valueFrom:
