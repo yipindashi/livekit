@@ -1,6 +1,7 @@
+
 # LiveKit Agents 示例（python-agents-examples）统一控制台 k3s 清单
 # 用法：ArgoCD 应用 livekit-pae 指向本文件（directory.include: k3s.yaml）
-# 镜像来自 Harbor：10.20.30.1:30003/library/livekit-pae:4c0ddb1292fe（统一镜像：全部示例源码 + 按需启动控制台；提交 4c0ddb12 增加火山 STT 新版 X-Api-Key 鉴权补丁）
+# 镜像来自 Harbor：10.20.30.1:30003/library/livekit-pae:652912184c39（统一镜像：全部示例源码 + 按需启动控制台；提交 65291218 将火山方舟默认 LLM 模型改为 doubao-seed-2-0-lite-260428，可用 VOLCENGINE_LLM_MODEL 覆盖）
 # 依赖外部 Secret：
 #   livekit-secret      （键 LIVEKIT_API_KEY / LIVEKIT_API_SECRET，复用 livekit 的 Secret）
 #   livekit-pae-keys    （火山引擎凭据：VOLCENGINE_LLM_API_KEY、VOLCENGINE_STT_API_KEY（新版 X-Api-Key，优先）、
@@ -32,7 +33,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: pae
-          image: 10.20.30.1:30003/library/livekit-pae:4c0ddb1292fe
+          image: 10.20.30.1:30003/library/livekit-pae:652912184c39
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
