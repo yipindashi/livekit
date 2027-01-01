@@ -1,6 +1,6 @@
 # LiveKit Agents 示例（python-agents-examples）统一控制台 k3s 清单
 # 用法：ArgoCD 应用 livekit-pae 指向本文件（directory.include: k3s.yaml）
-# 镜像来自 Harbor：10.20.30.1:30003/library/livekit-pae:latest（统一镜像：全部示例源码 + 按需启动控制台）
+# 镜像来自 Harbor：10.20.30.1:30003/library/livekit-pae:8e67fa181e6d（统一镜像：全部示例源码 + 按需启动控制台；提交 8e67fa18 修复控制台死锁）
 # 依赖外部 Secret：
 #   livekit-secret      （键 LIVEKIT_API_KEY / LIVEKIT_API_SECRET，复用 livekit 的 Secret）
 #   livekit-pae-keys    （火山引擎凭据：VOLCENGINE_LLM_API_KEY、VOLCENGINE_STT_APP_ID、
@@ -31,8 +31,8 @@ spec:
       enableServiceLinks: false
       containers:
         - name: pae
-          image: 10.20.30.1:30003/library/livekit-pae:latest
-          imagePullPolicy: Always
+          image: 10.20.30.1:30003/library/livekit-pae:8e67fa181e6d
+          imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8080
