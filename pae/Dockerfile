@@ -18,7 +18,7 @@ COPY . /app/repo
 
 # 所有示例的 LLM / STT / TTS 统一换成火山方舟（livekit-plugins-volcengine）：
 #   openai.LLM / openai.LLM.with_xxx / inference.LLM / google.LLM / ChatOpenAI
-#       -> volcengine.LLM(model="doubao-seed-2-0-lite-260215")
+#       -> volcengine.LLM(model=os.environ.get("VOLCENGINE_LLM_MODEL", "doubao-seed-2-0-lite-260428"))
 #   deepgram.STT / inference.STT / gladia.STT / speechmatics.STT -> volcengine.STT()
 #   cartesia.TTS / elevenlabs.TTS / inworld.TTS / openai.TTS / rime.TTS / playai.TTS / inference.TTS -> volcengine.TTS()
 # 实时语音模型（端到端）：

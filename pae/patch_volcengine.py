@@ -3,9 +3,9 @@
 
 构建阶段在 /app/repo 上做确定性替换：
   LLM:  openai.LLM(...) / openai.LLM.with_xxx(...) / inference.LLM(...) / google.LLM(...)
-            -> volcengine.LLM()            （默认 doubao-seed-2-0-lite-260215）
+            -> volcengine.LLM()            （默认 doubao-seed-2-0-lite-260428，可用 VOLCENGINE_LLM_MODEL 覆盖）
         langchain_openai.ChatOpenAI(...)
-            -> ChatOpenAI(model="doubao-seed-2-0-lite-260215",
+            -> ChatOpenAI(model=os.environ.get("VOLCENGINE_LLM_MODEL", "doubao-seed-2-0-lite-260428"),
                           base_url="https://ark.cn-beijing.volces.com/api/v3",
                           api_key=os.environ.get("VOLCENGINE_LLM_API_KEY"))
   STT:  deepgram.STT / inference.STT / gladia.STT / speechmatics.STT -> volcengine.STT()
@@ -33,7 +33,7 @@ import re
 import sys
 
 ARK_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
-ARK_MODEL = "doubao-seed-2-0-lite-260215"
+ARK_MODEL = "doubao-seed-2-0-lite-260428"  # 火山方舟控制台已开通模型；可用环境变量 VOLCENGINE_LLM_MODEL 覆盖
 KEEP = {"temperature", "top_p", "parallel_tool_calls"}
 
 LLM_PATTERNS = [
@@ -212,7 +212,7 @@ def patch_source(src: str) -> tuple[str, dict[str, int]]:
             if close_idx < 0:
                 continue
             args = src[m.end() : close_idx]
-            repl = f'volcengine.LLM(model="{ARK_MODEL}"' + kept_kwargs(args) + ")"
+            repl = f'volcengine.LLM(model=os.environ.get("VOLCENGINE_LLM_MODEL", "{ARK_MODEL}")' + kept_kwargs(args) + ")"
             edits.append((m.start(), close_idx + 1, repl))
             counts["llm"] += 1
     for pat in STT_PATTERNS:
@@ -234,7 +234,7 @@ def patch_source(src: str) -> tuple[str, dict[str, int]]:
         if close_idx < 0:
             continue
         repl = (
-            f'ChatOpenAI(model="{ARK_MODEL}", base_url="{ARK_BASE_URL}", '
+            f'ChatOpenAI(model=os.environ.get("VOLCENGINE_LLM_MODEL", "{ARK_MODEL}"), base_url="{ARK_BASE_URL}", '
             'api_key=os.environ.get("VOLCENGINE_LLM_API_KEY")'
             + kept_kwargs(src[m.end() : close_idx])
             + ")"
@@ -268,7 +268,7 @@ def patch_source(src: str) -> tuple[str, dict[str, int]]:
         out = out[:start] + repl + out[end:]
     if "volcengine." in out and not has_volcengine_import(out):
         out = insert_line(out, "from livekit.plugins import volcengine  # pae: volcengine plugin")
-    if "ChatOpenAI(" in out and not re.search(
+    if ("VOLCENGINE_LLM_MODEL" in out or "ChatOpenAI(" in out) and not re.search(
         r"^[ \t]*(import[ \t]+os\b|from[ \t]+os[ \t]+import)", out, re.M
     ):
         out = insert_line(out, "import os  # pae: VOLCENGINE_LLM_API_KEY")
@@ -297,7 +297,7 @@ def main() -> int:
                 total[k] += counts[k]
     print(
         f"patch_volcengine: llm={total['llm']} stt={total['stt']} tts={total['tts']} realtime={total['realtime']} "
-        f"in {changed} files -> volcengine (ark {ARK_MODEL})"
+        f"in {changed} files -> volcengine (ark {ARK_MODEL}, override VOLCENGINE_LLM_MODEL)"
     )
     return 0
 
