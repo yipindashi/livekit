@@ -137,7 +137,7 @@ def build_catalog():
 
 CATALOG = build_catalog()
 BY_ID = {it["id"]: it for it in CATALOG}
-STATE_LOCK = threading.Lock()
+STATE_LOCK = threading.RLock()  # 可重入：避免持锁时被再次获取导致死锁
 RUNS = {}
 
 
@@ -214,10 +214,15 @@ def start_example(item_id):
         running = [r for r in RUNS.values() if r.proc is not None and r.proc.poll() is None]
         if item_id in RUNS and RUNS[item_id].proc is not None and RUNS[item_id].proc.poll() is None:
             return 409, {"error": "already running", "room": RUNS[item_id].room}
-        if SINGLE_ACTIVE:
-            for other in running:
-                stop_example(other.id)
-            running = []
+        # 注意：不能在持有 STATE_LOCK 时调用 stop_example（它会再次获取同一把
+        # 不可重入的 threading.Lock，导致永久死锁、/api/status 全部挂起）。
+        to_stop = [r.id for r in running] if SINGLE_ACTIVE else []
+    for other_id in to_stop:
+        stop_example(other_id)
+    with STATE_LOCK:
+        running = [r for r in RUNS.values() if r.proc is not None and r.proc.poll() is None]
+        if item_id in RUNS and RUNS[item_id].proc is not None and RUNS[item_id].proc.poll() is None:
+            return 409, {"error": "already running", "room": RUNS[item_id].room}
         if len(running) >= MAX_RUNNING:
             return 429, {"error": "已达并发上限 %d，请先停止一个示例" % MAX_RUNNING, "running": [r.id for r in running]}
         run = Run(item_id)
@@ -487,16 +492,27 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/examples":
             return self._json(200, CATALOG)
         if path == "/api/status":
-            with STATE_LOCK:
+            # 拿锁超时（如某次操作异常卡住）时返回 503，而不是让页面请求一直挂起
+            if not STATE_LOCK.acquire(timeout=3):
+                return self._json(503, {"error": "console busy", "running": 0, "maxRunning": MAX_RUNNING, "runs": {}})
+            try:
                 runs = {k: run_summary(v) for k, v in RUNS.items()}
+            finally:
+                STATE_LOCK.release()
             alive = sum(1 for r in runs.values() if r["alive"])
             return self._json(200, {"running": alive, "maxRunning": MAX_RUNNING, "runs": runs})
         if path == "/api/logs":
             rid = (query.get("id") or [""])[0]
-            run = RUNS.get(rid)
-            if not run:
+            if not STATE_LOCK.acquire(timeout=3):
+                return self._json(503, {"error": "console busy"})
+            try:
+                run = RUNS.get(rid)
+                snap = run_summary(run) if run else None
+            finally:
+                STATE_LOCK.release()
+            if snap is None:
                 return self._json(404, {"error": "not found"})
-            return self._json(200, run_summary(run))
+            return self._json(200, snap)
         if path == "/healthz":
             return self._json(200, {"ok": True, "examples": len(CATALOG)})
         return self._json(404, {"error": "not found"})
