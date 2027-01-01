@@ -24,14 +24,19 @@ COPY . /app/repo
 # 实时语音模型（端到端）：
 #   openai.realtime.RealtimeModel / aws.realtime.RealtimeModel -> volcengine.SeedDuplex()   （豆包端到端实时语音 3.0）
 #   google.beta.realtime.RealtimeModel                         -> volcengine.SeedRealtime()  （豆包端到端实时音视频 1.0，含视频输入）
-# 凭据经环境变量提供：VOLCENGINE_LLM_API_KEY、VOLCENGINE_STT_APP_ID + VOLCENGINE_STT_ACCESS_TOKEN、VOLCENGINE_TTS_API_KEY、
-#   VOLCENGINE_REALTIME_API_KEY（SeedDuplex / SeedRealtime）
+# 凭据经环境变量提供：VOLCENGINE_LLM_API_KEY、
+#   VOLCENGINE_STT_API_KEY（新版控制台 API Key；缺失时回退 VOLCENGINE_STT_APP_ID + VOLCENGINE_STT_ACCESS_TOKEN 旧版鉴权）、
+#   VOLCENGINE_TTS_API_KEY、VOLCENGINE_REALTIME_API_KEY（SeedDuplex / SeedRealtime）
 RUN python3 /app/repo/pae/patch_volcengine.py /app/repo
 
 # 依赖安装：pae/install_deps.sh 逐条安装 requirements.txt，单条失败只记录不中断。
 # 旧写法一次性 `pip install -r` 在 annoy（只有源码包，需要 g++）编译失败时整条退出，
 # 导致 python-dotenv 等所有依赖都没装上。
 RUN chmod +x /app/repo/pae/install_deps.sh && bash /app/repo/pae/install_deps.sh /app/repo/requirements.txt
+
+# 给 livekit-plugins-volcengine 的 STT 补上新版控制台 API Key 鉴权（X-Api-Key）；
+# 插件 1.9.5.post1 只发旧版 X-Api-App-Key / X-Api-Access-Key，新版控制台 API Key 会 401。
+RUN python3 /app/repo/pae/patch_volcengine_stt.py
 
 EXPOSE 8080
 CMD ["python3", "-u", "/app/repo/pae/console.py"]
